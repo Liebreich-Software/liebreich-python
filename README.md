@@ -20,7 +20,7 @@ pip install liebreich
 Optional: enable **offline local Ed25519 signature verification** against `/.well-known/jwks.json` (zero data leaves your machine):
 
 ```bash
-pip install "liebreich[crypto] @ git+https://github.com/Liebreich-Software/liebreich-python.git"
+pip install "liebreich[crypto]"
 ```
 
 ---
