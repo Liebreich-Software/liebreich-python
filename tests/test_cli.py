@@ -1,0 +1,82 @@
+"""Unit tests for the `liebreich` CLI."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+from liebreich import LiebreichClient, compute_payload_sha256
+from liebreich.attestation import b64url_encode, build_signing_input
+from liebreich.cli import main
+
+
+def test_cli_tools_schema_openai_and_anthropic(capsys) -> None:
+    rc = main(["tools-schema", "--format", "openai"])
+    assert rc == 0
+    oai = json.loads(capsys.readouterr().out)
+    assert len(oai) == 14
+    assert oai[0]["type"] == "function"
+
+    rc2 = main(["tools-schema", "--format", "anthropic"])
+    assert rc2 == 0
+    anth = json.loads(capsys.readouterr().out)
+    assert len(anth) == 14
+    assert "input_schema" in anth[0]
+
+
+def test_cli_enrich_and_offline_verify_valid_vs_tampered(tmp_path: Path, capsys) -> None:
+    priv = Ed25519PrivateKey.generate()
+    pub_raw = priv.public_key().public_bytes(
+        encoding=serialization.Encoding.Raw,
+        format=serialization.PublicFormat.Raw,
+    )
+    kid = "lb-ed25519-clitest"
+    jwks = {"keys": [{"kty": "OKP", "crv": "Ed25519", "kid": kid, "x": b64url_encode(pub_raw)}]}
+    report = {"tool": "company-enrich", "domain": "stripe.com", "companyProfile": {"name": "Stripe"}}
+    ts = "2026-11-29T12:00:00Z"
+    digest = compute_payload_sha256(report)
+    report["proof"] = {
+        "alg": "Ed25519",
+        "kid": kid,
+        "issuedAtIso": ts,
+        "payloadSha256": digest,
+        "signatureB64u": b64url_encode(priv.sign(build_signing_input(kid, ts, digest))),
+    }
+
+    report_path = tmp_path / "report.json"
+    jwks_path = tmp_path / "jwks.json"
+    report_path.write_text(json.dumps(report), encoding="utf-8")
+    jwks_path.write_text(json.dumps(jwks), encoding="utf-8")
+
+    # Valid offline verification returns exit code 0
+    rc_ok = main(["--json", "verify", str(report_path), "--jwks", str(jwks_path)])
+    assert rc_ok == 0
+    out_ok = json.loads(capsys.readouterr().out)
+    assert out_ok["valid"] is True
+
+    # Tampered file returns exit code 1
+    report["companyProfile"]["name"] = "Tampered Corp"
+    report_path.write_text(json.dumps(report), encoding="utf-8")
+    rc_bad = main(["--json", "verify", str(report_path), "--jwks", str(jwks_path)])
+    assert rc_bad == 1
+    out_bad = json.loads(capsys.readouterr().out)
+    assert out_bad["valid"] is False
+    assert out_bad["status"] == "TAMPERED"
+
+
+def test_cli_402_returns_exit_code_3(capsys) -> None:
+    def _tr(method, url, headers, body, timeout):
+        return (
+            402,
+            {"X-Liebreich-Credits-Remaining": "0"},
+            json.dumps({"error": {"code": "credits_exhausted", "message": "Empty"}}).encode(),
+        )
+
+    client = LiebreichClient(api_key="lb_live_empty", transport=_tr)
+    rc = main(["enrich", "stripe.com"], client=client)
+    assert rc == 3
+    err = capsys.readouterr().err
+    assert "402" in err

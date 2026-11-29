@@ -1,0 +1,207 @@
+"""Zero-dependency `liebreich` CLI installed by `pip install liebreich`."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+from typing import Any, Sequence
+
+from . import __version__, agent_tools
+from .client import LiebreichClient
+from .exceptions import LiebreichError, LiebreichPaymentRequiredError
+
+
+def _print_json(data: Any) -> None:
+    print(json.dumps(data, ensure_ascii=False, indent=2))
+
+
+def _print_summary(cmd: str, data: dict[str, Any], credits_remaining: int | None) -> None:
+    if cmd == "enrich":
+        p = data.get("companyProfile") or {}
+        inf = data.get("infrastructureAndSecurity") or {}
+        h = data.get("hiring") or {}
+        c = data.get("contacts") or {}
+        print(f"=== B2B Enrichment: {p.get('name') or data.get('domain')} ({data.get('apexDomain') or data.get('domain')}) ===")
+        reg = [x for x in (p.get("legalForm"), p.get("country"), f"LEI {p['lei']}" if p.get("lei") else None, f"VAT {p['vatId']}" if p.get("vatId") else None) if x]
+        print(f"  Registry     : {' | '.join(reg) if reg else '—'}")
+        print(f"  Mail & Cyber : {inf.get('mailProvider') or '—'} | DMARC={inf.get('dmarcPolicy') or '—'} | Security={inf.get('securityScore', '—')}/100 ({inf.get('securityGrade') or '—'})")
+        techs = [t.get("name", "") for t in (data.get("techStack") or [])[:6] if isinstance(t, dict)]
+        print(f"  Tech Stack   : {data.get('techStackCount', len(techs))} detected ({', '.join(techs) or '—'})")
+        print(f"  ATS Hiring   : {h.get('hiringVelocityBand') or 'QUIET'} | {h.get('totalOpenRoles', 0)} open roles")
+        if c.get("emails"):
+            print(f"  Emails       : {', '.join(c['emails'])}")
+        proof = data.get("proof")
+        if isinstance(proof, dict):
+            print(f"  Ed25519 Proof: kid={proof.get('kid')} sha256={str(proof.get('payloadSha256') or '')[:16]}...")
+    elif cmd == "audit":
+        pil = data.get("pillars") or {}
+        print(f"=== 360° EU Website Audit: {data.get('url') or data.get('domain')} ===")
+        print(f"  Overall      : {data.get('overallScore', '—')}/100 ({data.get('overallGrade', '—')}) | Findings: {data.get('totalFindingCount', 0)}")
+        print(f"  GDPR / TDDDG : {(pil.get('dsgvo') or {}).get('score', '—')}/100 | WCAG/BFSG: {(pil.get('bfsg') or {}).get('score', '—')}/100 | Cyber: {(pil.get('cyber') or {}).get('score', '—')}/100")
+        proof = data.get("proof")
+        if isinstance(proof, dict):
+            print(f"  Ed25519 Proof: kid={proof.get('kid')} sha256={str(proof.get('payloadSha256') or '')[:16]}...")
+    elif cmd == "verify":
+        ok = bool(data.get("valid"))
+        print(f"=== Ed25519 Attestation Verification: {'VALID' if ok else 'INVALID'} ({data.get('status')}) ===")
+        print(f"  Key ID (kid) : {data.get('kid') or '—'}")
+        print(f"  Issued At    : {data.get('issuedAtIso') or '—'}")
+        print(f"  Hash Match   : {data.get('hashMatch')} | Signature Valid: {data.get('signatureValid')}")
+        if data.get("reason"):
+            print(f"  Reason       : {data.get('reason')}")
+    elif cmd == "wallet":
+        print(f"=== Liebreich Headless Agent Checkout ({data.get('productId')}) ===")
+        print(f"  Product      : {data.get('productName')} (€{data.get('amountEur')})")
+        print(f"  Approval URL : {data.get('approvalUrl')}")
+        print(f"  Session ID   : {data.get('sessionId')}")
+        print(f"  Claim Token  : {data.get('claimToken')}")
+        print(f"\n  After 1-tap approval, claim your live key:\n    liebreich claim {data.get('sessionId')} {data.get('claimToken')}")
+    else:
+        _print_json(data)
+
+    if credits_remaining is not None:
+        print(f"  [Wallet Credits Remaining: {credits_remaining}]")
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="liebreich",
+        description="Liebreich Software CLI — Global B2B Enrichment, EU Compliance & Ed25519 Attestation Verifier",
+    )
+    parser.add_argument("--version", action="version", version=f"liebreich {__version__}")
+    parser.add_argument("--api-key", default=None, help="Optional Liebreich API key (defaults to LIEBREICH_API_KEY)")
+    parser.add_argument("--base-url", default=None, help="Optional API base URL (defaults to https://liebreichsoftware.com)")
+    parser.add_argument("--json", dest="as_json", action="store_true", help="Output raw JSON payload")
+
+    sub = parser.add_subparsers(dest="command")
+
+    for name, help_text in (
+        ("enrich", "Global B2B company, tech-stack, LEI/VAT, contacts & ATS hiring enrichment"),
+        ("audit", "4-pillar 360° EU website legal & security audit"),
+        ("bfsg", "26-rule WCAG 2.2 AA / EAA / § 14 BFSG accessibility audit"),
+        ("gdpr", "EU GDPR / § 25 TDDDG pre-consent cookies & remote Google Fonts audit"),
+        ("domain", "SPF/DMARC/CAA, TLS, HTTP security headers & RDAP audit"),
+        ("impressum", "DACH Impressum (§ 5 DDG) CEO, VAT & Handelsregister extractor"),
+        ("vat", "Official EU VIES VAT & GLEIF ISO-17442 LEI verification"),
+        ("cve", "CISA KEV + FIRST EPSS + NIST NVD CVE SLA triage"),
+    ):
+        p = sub.add_parser(name, help=help_text)
+        p.add_argument("target", help="Domain, URL, VAT/LEI, or CVE target")
+
+    p_nis2 = sub.add_parser("nis2", help="4-layer NIS2 & EU DORA supplier KYB dossier")
+    p_nis2.add_argument("domain", help="Supplier domain name")
+    p_nis2.add_argument("--hint", default=None, help="Optional EU VAT ID or 20-char LEI hint")
+
+    p_er = sub.add_parser("erechnung", help="Validate local XRechnung XML or ZUGFeRD PDF in RAM")
+    p_er.add_argument("file", help="Path to .xml or .pdf e-invoice file")
+
+    p_ten = sub.add_parser("tenders", help="Query pan-EU TED v3 & German DÖE public procurement tenders")
+    p_ten.add_argument("--sector", default="")
+    p_ten.add_argument("--q", default="")
+    p_ten.add_argument("--country", default="")
+    p_ten.add_argument("--limit", type=int, default=20)
+
+    p_ver = sub.add_parser("verify", help="Verify an Ed25519 proof-carrying Liebreich JSON report")
+    p_ver.add_argument("file", help="Path to signed JSON file, or '-' to read from stdin")
+    p_ver.add_argument("--offline", action="store_true", help="Verify strictly offline against JWKS (requires cryptography)")
+    p_ver.add_argument("--jwks", default=None, help="Optional local jwks.json path for air-gapped offline verification")
+
+    p_wal = sub.add_parser("wallet", help="Start 1-tap Stripe checkout (€19 = 500 Pro calls, never expires)")
+    p_wal.add_argument("product_id", nargs="?", default="agent-credits-19")
+    p_wal.add_argument("--target", default="")
+
+    p_clm = sub.add_parser("claim", help="Claim live lb_live_... API key after 1-tap payment")
+    p_clm.add_argument("session_id")
+    p_clm.add_argument("claim_token")
+
+    p_sch = sub.add_parser("tools-schema", help="Export AI agent JSON tool schemas (OpenAI / Anthropic)")
+    p_sch.add_argument("--format", choices=("openai", "openai-responses", "anthropic"), default="openai")
+
+    return parser
+
+
+def main(argv: Sequence[str] | None = None, *, client: LiebreichClient | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(list(argv) if argv is not None else None)
+    if not args.command:
+        parser.print_help()
+        return 0
+
+    if args.command == "tools-schema":
+        if args.format == "openai":
+            _print_json(agent_tools.openai_tools())
+        elif args.format == "openai-responses":
+            _print_json(agent_tools.openai_responses_tools())
+        else:
+            _print_json(agent_tools.anthropic_tools())
+        return 0
+
+    cli = client or LiebreichClient(api_key=args.api_key, base_url=args.base_url)
+
+    try:
+        cmd = args.command
+        if cmd == "enrich":
+            data = cli.enrich_company(args.target)
+        elif cmd == "audit":
+            data = cli.audit_website_360(args.target)
+        elif cmd == "bfsg":
+            data = cli.audit_bfsg(args.target)
+        elif cmd == "gdpr":
+            data = cli.audit_gdpr(args.target)
+        elif cmd == "domain":
+            data = cli.audit_domain(args.target)
+        elif cmd == "impressum":
+            data = cli.extract_impressum(args.target)
+        elif cmd == "vat":
+            data = cli.verify_vat_lei(args.target)
+        elif cmd == "cve":
+            data = cli.triage_cve(args.target)
+        elif cmd == "nis2":
+            data = cli.audit_nis2_supplier(args.domain, vat_or_lei_hint=args.hint)
+        elif cmd == "erechnung":
+            fp = Path(args.file)
+            if not fp.is_file():
+                print(f"Error: file not found: {fp}", file=sys.stderr)
+                return 2
+            data = cli.validate_erechnung(fp)
+        elif cmd == "tenders":
+            data = cli.list_tenders(sector=args.sector, q=args.q, country=args.country, limit=args.limit)
+        elif cmd == "verify":
+            raw_text = sys.stdin.read() if args.file == "-" else Path(args.file).read_text(encoding="utf-8")
+            doc = json.loads(raw_text)
+            jwks_doc = json.loads(Path(args.jwks).read_text(encoding="utf-8")) if args.jwks else None
+            data = cli.verify_attestation(doc, offline=bool(args.offline or args.jwks), jwks=jwks_doc)
+            if args.as_json:
+                _print_json(data)
+            else:
+                _print_summary("verify", data, cli.credits_remaining)
+            return 0 if data.get("valid") else 1
+        elif cmd == "wallet":
+            data = cli.start_agent_checkout(product_id=args.product_id, target=args.target)
+        elif cmd == "claim":
+            data = cli.claim_agent_purchase(args.session_id, args.claim_token)
+        else:
+            parser.print_help()
+            return 2
+    except LiebreichPaymentRequiredError as exc:
+        print(f"HTTP 402 Payment Required ({exc.code}): {exc.message}", file=sys.stderr)
+        print("Top up 500 Pro calls (€19 one-time, never expires): liebreich wallet agent-credits-19", file=sys.stderr)
+        return 3
+    except LiebreichError as exc:
+        print(f"Error ({exc.code}): {exc.message}", file=sys.stderr)
+        return 1
+    except Exception as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+
+    if args.as_json:
+        _print_json(data)
+    else:
+        _print_summary(args.command, data, cli.credits_remaining)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
