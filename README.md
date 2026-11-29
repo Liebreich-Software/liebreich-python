@@ -14,7 +14,7 @@ Replace brittle headless scrapers and manual multi-vendor compliance spreadsheet
 ## Install (Zero Mandatory Dependencies)
 
 ```bash
-pip install git+https://github.com/Liebreich-Software/liebreich-python.git
+pip install liebreich
 ```
 
 Optional: enable **offline local Ed25519 signature verification** against `/.well-known/jwks.json` (zero data leaves your machine):
