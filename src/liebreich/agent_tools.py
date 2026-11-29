@@ -37,10 +37,10 @@ TOOL_SPECS: tuple[ToolSpec, ...] = (
     ToolSpec(
         name="enrich_b2b_company",
         description=(
-            "Enrich any global B2B corporate domain (Clearbit/Apollo/Clay alternative) in one deterministic call: "
-            "75+ web/DNS/TLS tech stack signals, mail provider & DMARC posture, legal name, GLEIF LEI & EU VIES VAT, "
-            "executives/B2B contacts, plus live Greenhouse/Lever/Ashby/SmartRecruiters open roles and hiring intent. "
-            "Includes an Ed25519 cryptographic attestation proof."
+            "Enrich any global B2B corporate domain in one deterministic call: "
+            "up to 75 web/DNS/TLS technology fingerprints (typical sites return 5-20), mail provider & DMARC posture, "
+            "legal name, GLEIF LEI & EU VIES VAT, executives/B2B contacts, plus live Greenhouse/Lever/Ashby/SmartRecruiters "
+            "open roles and hiring intent. Includes an Ed25519 cryptographic attestation proof."
         ),
         parameters={
             "type": "object",

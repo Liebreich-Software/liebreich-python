@@ -7,7 +7,7 @@
 
 **Zero-bloat, fully typed Python SDK, CLI, and AI Agent Tool Adapters** for **[Liebreich Software](https://liebreichsoftware.com)**'s deterministic B2B enrichment, EU compliance, and **Ed25519 Proof-Carrying Attestation** engines.
 
-Replace \$15,000/yr Clearbit/Apollo waterfalls and brittle headless scrapers with **zero mandatory dependencies** (pure Python stdlib `urllib`), built-in **OpenAI / Anthropic / LangChain / CrewAI** tool adapters, automatic **`HTTP 402` & `X-Liebreich-Credits-Remaining`** prepaid wallet telemetry, and **offline cryptographic Ed25519 verification**.
+Replace brittle headless scrapers and manual multi-vendor compliance spreadsheets with **zero mandatory dependencies** (pure Python stdlib `urllib`), built-in **OpenAI / Anthropic / LangChain / CrewAI** tool adapters, automatic **`HTTP 402` & `X-Liebreich-Credits-Remaining`** prepaid wallet telemetry, and **offline cryptographic Ed25519 verification**.
 
 ---
 
@@ -34,7 +34,7 @@ from liebreich import LiebreichClient, LiebreichPaymentRequiredError
 
 client = LiebreichClient()  # or LiebreichClient(api_key="lb_live_...")
 
-# 1. Global B2B Company, 75+ Tech-Stack, GLEIF LEI/VAT & Live ATS Hiring Enrichment
+# 1. Global B2B Company, Tech-Stack (up to 75 fingerprints), GLEIF LEI/VAT & Live ATS Hiring Enrichment
 company = client.enrich_company("stripe.com")
 print(company["companyProfile"]["name"], company["hiring"]["hiringVelocityBand"])
 
@@ -140,7 +140,7 @@ liebreich tools-schema --format openai
 
 | Method (`LiebreichClient`) | Endpoint | Ed25519 Proof | What It Does |
 |---|---|---|---|
-| `enrich_company(domain)` | `POST /api/v1/company-enrich` | Yes | 4-in-1 B2B company, 75+ tech stack, LEI/VAT, contacts & ATS hiring velocity |
+| `enrich_company(domain)` | `POST /api/v1/company-enrich` | Yes | 4-in-1 B2B company, tech stack (up to 75 fingerprints), LEI/VAT, contacts & ATS hiring velocity |
 | `audit_website_360(url)` | `POST /api/v1/website-360-check` | Yes | 4-pillar GDPR + WCAG/BFSG + Imprint + Cyber audit |
 | `audit_bfsg(url)` | `POST /api/v1/bfsg-check` | Yes | 26-rule WCAG 2.2 AA / EAA / § 14 BFSG auditor with HTML fixes |
 | `audit_gdpr(url)` | `POST /api/v1/dsgvo-check` | Yes | GDPR / § 25 TDDDG pre-consent cookies, Google Fonts & US trackers |
