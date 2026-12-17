@@ -21,7 +21,7 @@ from .exceptions import (
 )
 
 DEFAULT_BASE_URL = "https://liebreichsoftware.com"
-SDK_VERSION = "1.0.0"
+SDK_VERSION = "1.0.1"
 
 # Custom transport signature for testing or custom HTTP backends:
 # (method, url, headers, body_bytes, timeout) -> (status_code, response_headers_dict, body_bytes)

@@ -12,6 +12,24 @@ from . import __version__, agent_tools
 from .client import LiebreichClient
 from .exceptions import LiebreichError, LiebreichPaymentRequiredError
 
+ERECHNUNG_FIX_HINT = "Rejected e-invoice? €249 fixed mapping fix + before/after test fixture -> https://liebreichsoftware.com/de/fixpaket-48h.html?paket=custom-enterprise#rechnungskauf-anfrage"
+
+
+def _erechnung_rejected(data: dict[str, Any]) -> bool:
+    raw_valid = data.get("valid", data.get("validEn16931"))
+    if raw_valid is None:
+        status = str(data.get("complianceStatus") or "").strip().upper()
+        is_valid = status in ("VALID", "COMPLIANT", "PASS") if status else False
+    elif isinstance(raw_valid, str):
+        is_valid = raw_valid.strip().lower() in ("1", "true", "yes", "valid")
+    else:
+        is_valid = bool(raw_valid)
+    errors = data.get("errors")
+    if errors is None:
+        errors = data.get("findings") or []
+    error_count = len(errors) if isinstance(errors, list) else (1 if errors else 0)
+    return (not is_valid) or error_count > 0
+
 
 def _print_json(data: Any) -> None:
     print(json.dumps(data, ensure_ascii=False, indent=2))
@@ -195,6 +213,9 @@ def main(argv: Sequence[str] | None = None, *, client: LiebreichClient | None = 
     except Exception as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
+
+    if args.command == "erechnung" and _erechnung_rejected(data):
+        print(ERECHNUNG_FIX_HINT, file=sys.stderr)
 
     if args.as_json:
         _print_json(data)

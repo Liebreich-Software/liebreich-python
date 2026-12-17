@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "liebreich"
-version = "1.0.0"
+version = "1.0.1"
 description = "Zero-bloat Python SDK, CLI, and AI Agent Tool Adapters (OpenAI, Anthropic, LangChain, CrewAI) for Liebreich Software's deterministic B2B enrichment, EU compliance, and Ed25519 proof-carrying attestation APIs."
 readme = "README.md"
 license = { text = "MIT" }

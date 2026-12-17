@@ -10,7 +10,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from liebreich import LiebreichClient, compute_payload_sha256
 from liebreich.attestation import b64url_encode, build_signing_input
-from liebreich.cli import main
+from liebreich.cli import ERECHNUNG_FIX_HINT, main
 
 
 def test_cli_tools_schema_openai_and_anthropic(capsys) -> None:
@@ -80,3 +80,50 @@ def test_cli_402_returns_exit_code_3(capsys) -> None:
     assert rc == 3
     err = capsys.readouterr().err
     assert "402" in err
+
+
+def test_cli_erechnung_red_failure_hint_on_stderr_preserves_json_stdout(tmp_path: Path, capsys) -> None:
+    invoice = tmp_path / "invalid.xml"
+    invoice.write_text("<Invoice><ID>INV-RED</ID></Invoice>", encoding="utf-8")
+
+    def _tr(method, url, headers, body, timeout):
+        assert url.endswith("/api/v1/erechnung-check")
+        return (
+            200,
+            {},
+            json.dumps(
+                {
+                    "validEn16931": False,
+                    "complianceStatus": "INVALID",
+                    "profile": "XRechnung 3.0",
+                    "score": 0,
+                    "findings": [{"ruleId": "BR-DE-01", "severity": "critical", "title": "Missing buyer reference"}],
+                }
+            ).encode(),
+        )
+
+    client = LiebreichClient(transport=_tr)
+    rc = main(["--json", "erechnung", str(invoice)], client=client)
+    captured = capsys.readouterr()
+
+    assert rc == 0
+    payload = json.loads(captured.out)
+    assert payload["validEn16931"] is False
+    assert ERECHNUNG_FIX_HINT not in captured.out
+    assert ERECHNUNG_FIX_HINT in captured.err
+
+
+def test_cli_erechnung_green_pass_has_no_hint(tmp_path: Path, capsys) -> None:
+    invoice = tmp_path / "valid.xml"
+    invoice.write_text("<Invoice><ID>INV-GREEN</ID></Invoice>", encoding="utf-8")
+
+    def _tr(method, url, headers, body, timeout):
+        return (200, {}, json.dumps({"validEn16931": True, "complianceStatus": "VALID", "profile": "XRechnung 3.0", "score": 100, "findings": []}).encode())
+
+    client = LiebreichClient(transport=_tr)
+    rc = main(["erechnung", str(invoice)], client=client)
+    captured = capsys.readouterr()
+
+    assert rc == 0
+    assert ERECHNUNG_FIX_HINT not in captured.out
+    assert ERECHNUNG_FIX_HINT not in captured.err
