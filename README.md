@@ -145,7 +145,7 @@ liebreich tools-schema --format openai
 | `audit_bfsg(url)` | `POST /api/v1/bfsg-check` | Yes | 26-rule WCAG 2.2 AA / EAA / § 14 BFSG auditor with HTML fixes |
 | `audit_gdpr(url)` | `POST /api/v1/dsgvo-check` | Yes | GDPR / § 25 TDDDG pre-consent cookies, Google Fonts & US trackers |
 | `audit_nis2_supplier(domain)` | `POST /api/v1/nis2-supplier-check` | Yes | 4-layer NIS2 (§ 30 BSIG) & EU DORA supplier KYB dossier |
-| `validate_erechnung(payload)` | `POST /api/v1/erechnung-check` | Yes | XRechnung 3.0 (UBL/CII) & ZUGFeRD EN 16931 validator (RAM-only) |
+| `validate_erechnung(payload)` | `POST /api/v1/erechnung-check` | Yes | XRechnung 3.0 (UBL/CII) & ZUGFeRD EN 16931 validator (RAM-only) — [Live web UI](https://liebreichsoftware.com/tools/de/xrechnung-zugferd-pruefen/) |
 | `audit_domain(domain)` | `POST /api/v1/domain-audit` | — | RDAP, SPF 10-lookup, DMARC, CAA, TLS & HTTP security headers |
 | `extract_impressum(domain)` | `POST /api/v1/impressum-check` | — | DACH § 5 DDG Impressum, CEO, VAT & Handelsregister extractor |
 | `verify_vat_lei(query)` | `POST /api/v1/vat-lei-check` | — | Official EU Commission VIES VAT & GLEIF v1 ISO-17442 LEI |
