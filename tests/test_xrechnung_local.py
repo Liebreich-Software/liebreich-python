@@ -54,7 +54,7 @@ VALID_UBL = b"""<?xml version="1.0" encoding="UTF-8"?>
 
 
 def test_version_and_valid_ubl_local(tmp_path: Path) -> None:
-    assert liebreich.__version__ == "1.1.3"
+    assert liebreich.__version__ == "1.1.4"
     p = tmp_path / "valid.xml"
     p.write_bytes(VALID_UBL)
     res = validate_erechnung_local(p, profile="xrechnung-3.0")
@@ -77,7 +77,7 @@ def test_cheater_red_broken_and_xxe_and_zugferd_pdf(tmp_path: Path, capsys: pyte
     assert "BR-CO-15" in rule_ids
     by_id = {f["rule_id"]: f for f in parsed["findings"]}
     assert by_id["BR-DE-15-CHECKSUM"]["doc_url"] == "https://liebreichsoftware.com/tools/de/xrechnung-fehler/br-de-15-leitweg-id/"
-    assert by_id["BR-CO-15"]["doc_url"] == "https://liebreichsoftware.com/tools/de/xrechnung-fehler/br-co-10-summenfehler/"
+    assert by_id["BR-CO-15"]["doc_url"] == "https://liebreichsoftware.com/tools/de/xrechnung-fehler/br-co-15/"
     assert parsed["kositReportUrl"] == "https://liebreichsoftware.com/tools/de/xrechnung-zugferd-pruefen/#kosit-pro-panel"
     assert parsed["fixPackUrl"] == "https://liebreichsoftware.com/de/e-rechnung-48h-fix/"
     assert "xrechnung-zugferd-pruefen/#kosit-pro-panel" in out.err
@@ -90,7 +90,7 @@ def test_cheater_red_broken_and_xxe_and_zugferd_pdf(tmp_path: Path, capsys: pyte
     assert rc_text == 1
     out_text = capsys.readouterr()
     assert "Docs: https://liebreichsoftware.com/tools/de/xrechnung-fehler/br-de-15-leitweg-id/" in out_text.out
-    assert "Docs: https://liebreichsoftware.com/tools/de/xrechnung-fehler/br-co-10-summenfehler/" in out_text.out
+    assert "Docs: https://liebreichsoftware.com/tools/de/xrechnung-fehler/br-co-15/" in out_text.out
 
     xxe = validate_erechnung_xml_local(b"<!DOCTYPE x [<!ENTITY a SYSTEM 'file:///etc/passwd'>]><Invoice/>")
     assert xxe["valid"] is False
@@ -107,6 +107,12 @@ def test_cheater_red_broken_and_xxe_and_zugferd_pdf(tmp_path: Path, capsys: pyte
 
 def test_cheater_red_contextual_rule_doc_urls() -> None:
     assert resolve_rule_doc_url("BR-CO-10") == "https://liebreichsoftware.com/tools/de/xrechnung-fehler/br-co-10-summenfehler/"
+    assert resolve_rule_doc_url("BR-CO-15") == "https://liebreichsoftware.com/tools/de/xrechnung-fehler/br-co-15/"
+    assert resolve_rule_doc_url("BR-DE-21") == "https://liebreichsoftware.com/tools/de/xrechnung-fehler/br-de-21/"
+    assert resolve_rule_doc_url("NO_SCENARIO_MATCHED") == "https://liebreichsoftware.com/tools/de/xrechnung-fehler/br-de-21/"
+    assert resolve_rule_doc_url("PEPPOL-EN16931-R008") == "https://liebreichsoftware.com/tools/de/xrechnung-fehler/peppol-en16931-r008/"
+    assert resolve_rule_doc_url("CUSTOM", "Empty element found") == "https://liebreichsoftware.com/tools/de/xrechnung-fehler/peppol-en16931-r008/"
+    assert resolve_rule_doc_url("BR-CO-15") != resolve_rule_doc_url("BR-CO-10")
     assert resolve_rule_doc_url("BR-DE-1") == "https://liebreichsoftware.com/tools/de/xrechnung-fehler/br-de-1-zahlungsbedingungen/"
     assert resolve_rule_doc_url("BR-DE-23-a") == "https://liebreichsoftware.com/tools/de/xrechnung-fehler/br-de-1-zahlungsbedingungen/"
     assert resolve_rule_doc_url("BR-DE-2") == "https://liebreichsoftware.com/tools/de/xrechnung-fehler/br-de-2-verkaeufer-kontakt/"

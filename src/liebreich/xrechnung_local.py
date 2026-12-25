@@ -44,7 +44,7 @@ RULE_DOC_URLS: dict[str, str] = {
     "BR-CO-12": "https://liebreichsoftware.com/tools/de/xrechnung-fehler/br-co-10-summenfehler/",
     "BR-CO-13": "https://liebreichsoftware.com/tools/de/xrechnung-fehler/br-co-10-summenfehler/",
     "BR-CO-14": "https://liebreichsoftware.com/tools/de/xrechnung-fehler/br-co-10-summenfehler/",
-    "BR-CO-15": "https://liebreichsoftware.com/tools/de/xrechnung-fehler/br-co-10-summenfehler/",
+    "BR-CO-15": "https://liebreichsoftware.com/tools/de/xrechnung-fehler/br-co-15/",
     "BR-CO-16": "https://liebreichsoftware.com/tools/de/xrechnung-fehler/br-co-10-summenfehler/",
     "BR-S-08": "https://liebreichsoftware.com/tools/de/xrechnung-fehler/br-co-10-summenfehler/",
     "BR-S-09": "https://liebreichsoftware.com/tools/de/xrechnung-fehler/br-co-10-summenfehler/",
@@ -59,6 +59,10 @@ RULE_DOC_URLS: dict[str, str] = {
     "BR-DE-7": "https://liebreichsoftware.com/tools/de/xrechnung-fehler/br-de-2-verkaeufer-kontakt/",
     "BR-DE-15": "https://liebreichsoftware.com/tools/de/xrechnung-fehler/br-de-15-leitweg-id/",
     "BR-DE-15-CHECKSUM": "https://liebreichsoftware.com/tools/de/xrechnung-fehler/br-de-15-leitweg-id/",
+    "BR-DE-21": "https://liebreichsoftware.com/tools/de/xrechnung-fehler/br-de-21/",
+    "NO_SCENARIO_MATCHED": "https://liebreichsoftware.com/tools/de/xrechnung-fehler/br-de-21/",
+    "PEPPOL-EN16931-R008": "https://liebreichsoftware.com/tools/de/xrechnung-fehler/peppol-en16931-r008/",
+    "R008": "https://liebreichsoftware.com/tools/de/xrechnung-fehler/peppol-en16931-r008/",
     "ZUGFERD-NO-XML": "https://liebreichsoftware.com/tools/de/xrechnung-fehler/zugferd-pdfa3-fehler/",
     "ZUGFERD-PDF-NO-XML": "https://liebreichsoftware.com/tools/de/xrechnung-fehler/zugferd-pdfa3-fehler/",
     "ZUGFERD-XML-MISSING": "https://liebreichsoftware.com/tools/de/xrechnung-fehler/zugferd-pdfa3-fehler/",
@@ -78,6 +82,10 @@ def resolve_rule_doc_url(rule_id: str, context: str = "") -> str:
         return RULE_DOC_URLS[code]
     if code.startswith("BR-DE-15") or "LEITWEG" in ctx:
         return RULE_DOC_URLS["BR-DE-15"]
+    if code.startswith("BR-DE-21") or "NOSCENARIOMATCHED" in ctx or "NO SCENARIO MATCHED" in ctx or "CUSTOMIZATIONID" in ctx:
+        return RULE_DOC_URLS["BR-DE-21"]
+    if "R008" in code or "EMPTY ELEMENT" in ctx or "LEERES XML" in ctx:
+        return RULE_DOC_URLS["PEPPOL-EN16931-R008"]
     if code.startswith("BR-DE-23"):
         return RULE_DOC_URLS["BR-DE-1"]
     if any(tok in ctx for tok in ("ZUGFERD", "FACTUR-X", "FACTURX", "PDF/A-3", "PDFA3")):
