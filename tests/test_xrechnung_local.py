@@ -9,7 +9,7 @@ import zlib
 import pytest
 
 import liebreich
-from liebreich import cli, validate_erechnung_local, validate_erechnung_xml_local
+from liebreich import cli, resolve_rule_doc_url, validate_erechnung_local, validate_erechnung_xml_local
 
 VALID_UBL = b"""<?xml version="1.0" encoding="UTF-8"?>
 <ubl:Invoice xmlns:ubl="urn:oasis:names:specification:ubl:schema:xsd:Invoice-2"
@@ -54,7 +54,7 @@ VALID_UBL = b"""<?xml version="1.0" encoding="UTF-8"?>
 
 
 def test_version_and_valid_ubl_local(tmp_path: Path) -> None:
-    assert liebreich.__version__ == "1.1.2"
+    assert liebreich.__version__ == "1.1.3"
     p = tmp_path / "valid.xml"
     p.write_bytes(VALID_UBL)
     res = validate_erechnung_local(p, profile="xrechnung-3.0")
@@ -75,12 +75,27 @@ def test_cheater_red_broken_and_xxe_and_zugferd_pdf(tmp_path: Path, capsys: pyte
     rule_ids = {f["rule_id"] for f in parsed["findings"]}
     assert "BR-DE-15-CHECKSUM" in rule_ids
     assert "BR-CO-15" in rule_ids
-    assert "erechnung-fix-390" in out.err
+    by_id = {f["rule_id"]: f for f in parsed["findings"]}
+    assert by_id["BR-DE-15-CHECKSUM"]["doc_url"] == "https://liebreichsoftware.com/tools/de/xrechnung-fehler/br-de-15-leitweg-id/"
+    assert by_id["BR-CO-15"]["doc_url"] == "https://liebreichsoftware.com/tools/de/xrechnung-fehler/br-co-10-summenfehler/"
+    assert parsed["kositReportUrl"] == "https://liebreichsoftware.com/tools/de/xrechnung-zugferd-pruefen/#kosit-pro-panel"
+    assert parsed["fixPackUrl"] == "https://liebreichsoftware.com/de/e-rechnung-48h-fix/"
+    assert "xrechnung-zugferd-pruefen/#kosit-pro-panel" in out.err
+    assert "/de/e-rechnung-48h-fix/" in out.err
     assert "§ 19 UStG" in out.err
+    assert "offizieller kosit" not in out.err.lower()
+    assert "official kosit" not in out.err.lower()
+
+    rc_text = cli.main(["xrechnung-local", str(bp)])
+    assert rc_text == 1
+    out_text = capsys.readouterr()
+    assert "Docs: https://liebreichsoftware.com/tools/de/xrechnung-fehler/br-de-15-leitweg-id/" in out_text.out
+    assert "Docs: https://liebreichsoftware.com/tools/de/xrechnung-fehler/br-co-10-summenfehler/" in out_text.out
 
     xxe = validate_erechnung_xml_local(b"<!DOCTYPE x [<!ENTITY a SYSTEM 'file:///etc/passwd'>]><Invoice/>")
     assert xxe["valid"] is False
     assert xxe["findings"][0]["rule_id"] == "XML-XXE-GUARD"
+    assert xxe["findings"][0]["doc_url"] == "https://liebreichsoftware.com/tools/de/xrechnung-fehler/"
 
     pdf_p = tmp_path / "zugferd.pdf"
     pdf_p.write_bytes(b"%PDF-1.7\n1 0 obj\n<< /Filter /FlateDecode >>\nstream\n" + zlib.compress(VALID_UBL) + b"\nendstream\nendobj\n%%EOF\n")
@@ -88,3 +103,19 @@ def test_cheater_red_broken_and_xxe_and_zugferd_pdf(tmp_path: Path, capsys: pyte
     assert rc_pdf == 0
     out_pdf = capsys.readouterr()
     assert json.loads(out_pdf.out)["valid"] is True
+
+
+def test_cheater_red_contextual_rule_doc_urls() -> None:
+    assert resolve_rule_doc_url("BR-CO-10") == "https://liebreichsoftware.com/tools/de/xrechnung-fehler/br-co-10-summenfehler/"
+    assert resolve_rule_doc_url("BR-DE-1") == "https://liebreichsoftware.com/tools/de/xrechnung-fehler/br-de-1-zahlungsbedingungen/"
+    assert resolve_rule_doc_url("BR-DE-23-a") == "https://liebreichsoftware.com/tools/de/xrechnung-fehler/br-de-1-zahlungsbedingungen/"
+    assert resolve_rule_doc_url("BR-DE-2") == "https://liebreichsoftware.com/tools/de/xrechnung-fehler/br-de-2-verkaeufer-kontakt/"
+    assert resolve_rule_doc_url("BR-DE-15") == "https://liebreichsoftware.com/tools/de/xrechnung-fehler/br-de-15-leitweg-id/"
+    assert resolve_rule_doc_url("ZUGFERD-XML-MISSING") == "https://liebreichsoftware.com/tools/de/xrechnung-fehler/zugferd-pdfa3-fehler/"
+    assert resolve_rule_doc_url("PDF/A-3") == "https://liebreichsoftware.com/tools/de/xrechnung-fehler/zugferd-pdfa3-fehler/"
+    assert resolve_rule_doc_url("DATEV") == "https://liebreichsoftware.com/tools/de/xrechnung-fehler/datev-lexware-sevdesk-abgelehnt/"
+    assert resolve_rule_doc_url("CUSTOM", "Lexware export rejected") == "https://liebreichsoftware.com/tools/de/xrechnung-fehler/datev-lexware-sevdesk-abgelehnt/"
+    assert resolve_rule_doc_url("CUSTOM", "sevDesk import error") == "https://liebreichsoftware.com/tools/de/xrechnung-fehler/datev-lexware-sevdesk-abgelehnt/"
+    assert resolve_rule_doc_url("PFLICHT-2027") == "https://liebreichsoftware.com/tools/de/xrechnung-fehler/pflicht-2027-800000-euro-check/"
+    assert resolve_rule_doc_url("BR-DE-17") == "https://liebreichsoftware.com/tools/de/xrechnung-fehler/"
+    assert resolve_rule_doc_url("BR-DE-15") != resolve_rule_doc_url("BR-DE-1")

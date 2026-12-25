@@ -34,7 +34,59 @@ DTD_OR_ENTITY_RE = re.compile(rb"<!\s*(?:DOCTYPE|ENTITY)\b", re.IGNORECASE)
 CENT = Decimal("0.01")
 
 VALIDATOR_URL = "https://liebreichsoftware.com/tools/de/xrechnung-zugferd-pruefen/"
-FIX_PACK_URL = "https://liebreichsoftware.com/tools/de/audit-beauftragen/?paket=erechnung-fix-390"
+KOSIT_REPORT_URL = "https://liebreichsoftware.com/tools/de/xrechnung-zugferd-pruefen/#kosit-pro-panel"
+RULE_DOCS_URL = "https://liebreichsoftware.com/tools/de/xrechnung-fehler/"
+FIX_PACK_URL = "https://liebreichsoftware.com/de/e-rechnung-48h-fix/"
+
+RULE_DOC_URLS: dict[str, str] = {
+    "BR-CO-10": "https://liebreichsoftware.com/tools/de/xrechnung-fehler/br-co-10-summenfehler/",
+    "BR-CO-11": "https://liebreichsoftware.com/tools/de/xrechnung-fehler/br-co-10-summenfehler/",
+    "BR-CO-12": "https://liebreichsoftware.com/tools/de/xrechnung-fehler/br-co-10-summenfehler/",
+    "BR-CO-13": "https://liebreichsoftware.com/tools/de/xrechnung-fehler/br-co-10-summenfehler/",
+    "BR-CO-14": "https://liebreichsoftware.com/tools/de/xrechnung-fehler/br-co-10-summenfehler/",
+    "BR-CO-15": "https://liebreichsoftware.com/tools/de/xrechnung-fehler/br-co-10-summenfehler/",
+    "BR-CO-16": "https://liebreichsoftware.com/tools/de/xrechnung-fehler/br-co-10-summenfehler/",
+    "BR-S-08": "https://liebreichsoftware.com/tools/de/xrechnung-fehler/br-co-10-summenfehler/",
+    "BR-S-09": "https://liebreichsoftware.com/tools/de/xrechnung-fehler/br-co-10-summenfehler/",
+    "BR-DE-1": "https://liebreichsoftware.com/tools/de/xrechnung-fehler/br-de-1-zahlungsbedingungen/",
+    "BR-DE-01": "https://liebreichsoftware.com/tools/de/xrechnung-fehler/br-de-1-zahlungsbedingungen/",
+    "BR-DE-18": "https://liebreichsoftware.com/tools/de/xrechnung-fehler/br-de-1-zahlungsbedingungen/",
+    "IBAN-MOD97": "https://liebreichsoftware.com/tools/de/xrechnung-fehler/br-de-1-zahlungsbedingungen/",
+    "BR-DE-2": "https://liebreichsoftware.com/tools/de/xrechnung-fehler/br-de-2-verkaeufer-kontakt/",
+    "BR-DE-02": "https://liebreichsoftware.com/tools/de/xrechnung-fehler/br-de-2-verkaeufer-kontakt/",
+    "BR-DE-5": "https://liebreichsoftware.com/tools/de/xrechnung-fehler/br-de-2-verkaeufer-kontakt/",
+    "BR-DE-6": "https://liebreichsoftware.com/tools/de/xrechnung-fehler/br-de-2-verkaeufer-kontakt/",
+    "BR-DE-7": "https://liebreichsoftware.com/tools/de/xrechnung-fehler/br-de-2-verkaeufer-kontakt/",
+    "BR-DE-15": "https://liebreichsoftware.com/tools/de/xrechnung-fehler/br-de-15-leitweg-id/",
+    "BR-DE-15-CHECKSUM": "https://liebreichsoftware.com/tools/de/xrechnung-fehler/br-de-15-leitweg-id/",
+    "ZUGFERD-NO-XML": "https://liebreichsoftware.com/tools/de/xrechnung-fehler/zugferd-pdfa3-fehler/",
+    "ZUGFERD-PDF-NO-XML": "https://liebreichsoftware.com/tools/de/xrechnung-fehler/zugferd-pdfa3-fehler/",
+    "ZUGFERD-XML-MISSING": "https://liebreichsoftware.com/tools/de/xrechnung-fehler/zugferd-pdfa3-fehler/",
+    "PDF/A-3": "https://liebreichsoftware.com/tools/de/xrechnung-fehler/zugferd-pdfa3-fehler/",
+    "DATEV": "https://liebreichsoftware.com/tools/de/xrechnung-fehler/datev-lexware-sevdesk-abgelehnt/",
+    "LEXWARE": "https://liebreichsoftware.com/tools/de/xrechnung-fehler/datev-lexware-sevdesk-abgelehnt/",
+    "SEVDESK": "https://liebreichsoftware.com/tools/de/xrechnung-fehler/datev-lexware-sevdesk-abgelehnt/",
+    "PFLICHT-2027": "https://liebreichsoftware.com/tools/de/xrechnung-fehler/pflicht-2027-800000-euro-check/",
+}
+
+
+def resolve_rule_doc_url(rule_id: str, context: str = "") -> str:
+    """Resolve an EN 16931 / XRechnung / ZUGFeRD rule ID to its contextual documentation URL."""
+    code = str(rule_id or "").strip().upper()
+    ctx = f"{code} {str(context or '').strip().upper()}"
+    if code in RULE_DOC_URLS:
+        return RULE_DOC_URLS[code]
+    if code.startswith("BR-DE-15") or "LEITWEG" in ctx:
+        return RULE_DOC_URLS["BR-DE-15"]
+    if code.startswith("BR-DE-23"):
+        return RULE_DOC_URLS["BR-DE-1"]
+    if any(tok in ctx for tok in ("ZUGFERD", "FACTUR-X", "FACTURX", "PDF/A-3", "PDFA3")):
+        return RULE_DOC_URLS["PDF/A-3"]
+    if any(tok in ctx for tok in ("DATEV", "LEXWARE", "SEVDESK")):
+        return RULE_DOC_URLS["DATEV"]
+    if "PFLICHT-2027" in ctx or "800000" in ctx:
+        return RULE_DOC_URLS["PFLICHT-2027"]
+    return RULE_DOCS_URL
 
 
 @dataclass(frozen=True)
@@ -826,16 +878,27 @@ def _build_result(
 ) -> dict[str, Any]:
     errors = [f for f in findings if f.severity == "ERROR"]
     warnings = [f for f in findings if f.severity == "WARNING"]
-    return {
+    enriched_findings: list[dict[str, Any]] = []
+    for f in findings:
+        row = asdict(f)
+        row["doc_url"] = resolve_rule_doc_url(f.rule_id, f"{f.bt} {f.title} {f.message}")
+        enriched_findings.append(row)
+    valid = len(errors) == 0
+    out: dict[str, Any] = {
         "file": file_label,
         "syntax": syntax,
         "profile": profile,
-        "valid": len(errors) == 0,
+        "valid": valid,
         "errorCount": len(errors),
         "warningCount": len(warnings),
         "totals": totals,
-        "findings": [asdict(f) for f in findings],
+        "findings": enriched_findings,
+        "ruleDocsUrl": RULE_DOCS_URL,
     }
+    if not valid:
+        out["kositReportUrl"] = KOSIT_REPORT_URL
+        out["fixPackUrl"] = FIX_PACK_URL
+    return out
 
 
 def validate_file(path: Path, *, profile: str = "auto") -> dict[str, Any]:
@@ -888,17 +951,19 @@ def build_sarif(file_results: list[dict[str, Any]]) -> dict[str, Any]:
     for res in file_results:
         for f in res["findings"]:
             rid = f["rule_id"]
+            doc_url = f.get("doc_url") or resolve_rule_doc_url(rid, f"{f.get('bt', '')} {f.get('title', '')}")
             if rid not in rules_map:
                 rules_map[rid] = {
                     "id": rid,
                     "shortDescription": {"text": f"{rid} ({f['bt']}): {f['title']}"},
-                    "help": {"text": f["remediation"]},
+                    "helpUri": doc_url,
+                    "help": {"text": f"{f['remediation']} Docs: {doc_url}"},
                 }
             sarif_results.append(
                 {
                     "ruleId": rid,
                     "level": "error" if f["severity"] == "ERROR" else "warning",
-                    "message": {"text": f"{f['message']} Remediation: {f['remediation']}"},
+                    "message": {"text": f"{f['message']} Remediation: {f['remediation']} Docs: {doc_url}"},
                     "locations": [
                         {
                             "physicalLocation": {
@@ -937,7 +1002,8 @@ def emit_github_annotations(file_results: list[dict[str, Any]]) -> None:
         for f in res["findings"]:
             cmd = "error" if f["severity"] == "ERROR" else "warning"
             title = _escape_gha(f"{f['rule_id']} ({f['bt']})")
-            msg = _escape_gha(f"{f['message']} Fix: {f['remediation']}")
+            doc_url = f.get("doc_url") or resolve_rule_doc_url(f["rule_id"], f"{f.get('bt', '')} {f.get('title', '')}")
+            msg = _escape_gha(f"{f['message']} Fix: {f['remediation']} Docs: {doc_url}")
             print(f"::{cmd} file={file_uri},title={title}::{msg}")
 
 
@@ -969,16 +1035,18 @@ def render_step_summary(file_results: list[dict[str, Any]], total_errors: int, t
         )
         for res in file_results:
             for f in res["findings"]:
+                doc_url = f.get("doc_url") or resolve_rule_doc_url(f["rule_id"], f"{f.get('bt', '')} {f.get('title', '')}")
                 lines.append(
-                    f"| `{res['file']}` | `{f['rule_id']}` | `{f['bt']}` | {f['message']} | {f['remediation']} |"
+                    f"| `{res['file']}` | [`{f['rule_id']}`]({doc_url}) | `{f['bt']}` | {f['message']} | {f['remediation']} |"
                 )
         lines.extend(
             [
                 "",
                 "---",
                 "**Need visual XML/PDF inspection or a 48h root-cause fix before the `01.01.2027` German B2B E-Rechnung deadline?**",
-                f"- Free Zero-Egress Browser Validator: {VALIDATOR_URL}",
+                f"- Free Zero-Egress Browser Validator & KoSIT Validator Report (XRechnung 3.0.2, **19 € Endpreis gemäß § 19 UStG**): {KOSIT_REPORT_URL}",
                 f"- 48h Sample Invoice Diagnosis & Fix Pack (**390 € Endpreis gemäß § 19 UStG** / **€390 final, § 19 UStG**): {FIX_PACK_URL}",
+                f"- Error Code Guide (BR-DE-15, BR-CO-10, BR-DE-1, BR-DE-2, ZUGFeRD PDF/A-3): {RULE_DOCS_URL}",
             ]
         )
     return "\n".join(lines) + "\n"

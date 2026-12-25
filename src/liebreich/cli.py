@@ -16,7 +16,12 @@ from .exceptions import (
     LiebreichRateLimitError,
 )
 
-ERECHNUNG_FIX_HINT = "Rejected e-invoice? €390 48h export fix (final, § 19 UStG) + KoSIT report -> https://liebreichsoftware.com/de/fixpaket-48h.html?paket=erechnung-fix-390#rechnungskauf-anfrage"
+ERECHNUNG_FIX_HINT = (
+    "Rejected e-invoice before 01.01.2027? KoSIT Validator Report (XRechnung 3.0.2, €19 final § 19 UStG): "
+    "https://liebreichsoftware.com/tools/de/xrechnung-zugferd-pruefen/#kosit-pro-panel | "
+    "48h Export Fix (€390 final, § 19 UStG): https://liebreichsoftware.com/de/e-rechnung-48h-fix/ | "
+    "Error Guide: https://liebreichsoftware.com/tools/de/xrechnung-fehler/"
+)
 
 
 def _erechnung_rejected(data: dict[str, Any]) -> bool:
@@ -179,6 +184,8 @@ def main(argv: Sequence[str] | None = None, *, client: LiebreichClient | None = 
             print(f"  Syntax / Profile : {res.get('syntax')} | {res.get('profile')} | Errors: {res.get('errorCount')} | Warnings: {res.get('warningCount')}")
             for fd in res.get("findings") or []:
                 print(f"  [{fd.get('severity')}] {fd.get('rule_id')} ({fd.get('bt')}): {fd.get('message')}")
+                doc_url = fd.get("doc_url") or xrl.resolve_rule_doc_url(str(fd.get("rule_id") or ""), str(fd.get("bt") or ""))
+                print(f"    Docs: {doc_url}")
         if not res.get("valid"):
             print(ERECHNUNG_FIX_HINT, file=sys.stderr)
             return 1
