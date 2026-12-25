@@ -1,4 +1,4 @@
-# `liebreich` — Official Python SDK & AI Agent Tools (`v1.0.3`)
+# `liebreich` — Official Python SDK & AI Agent Tools (`v1.1.1`)
 
 [![WCAG 2.2 AA · Liebreich](https://liebreichsoftware.com/api/v1/badge.svg?domain=liebreichsoftware.com&kind=bfsg)](https://liebreichsoftware.com/verify/?domain=liebreichsoftware.com)
 [![Cyber Hygiene · Liebreich](https://liebreichsoftware.com/api/v1/badge.svg?domain=liebreichsoftware.com&kind=cyber)](https://liebreichsoftware.com/verify/?domain=liebreichsoftware.com)
@@ -29,7 +29,8 @@ result = validate_erechnung_local(Path('invoice.xml'), profile='auto')
 print(result['valid'], result['errorCount'])
 ```
 
-Rejected ERP export? [48h Sample Invoice Diagnosis & KoSIT Fix Pack — €390 final price (§ 19 UStG, no VAT charged)](https://liebreichsoftware.com/de/fixpaket-48h.html?paket=erechnung-fix-390#rechnungskauf-anfrage) · [Free Web Validator](https://liebreichsoftware.com/tools/de/xrechnung-zugferd-pruefen/).
+- **Free Online XRechnung/ZUGFeRD Validator + Official KoSIT `XRechnung 3.0.2` Report (3 Runs · RAM-Only · Zero-Storage · Ed25519 Seal):** **[19 € final price (§ 19 UStG, no VAT charged)](https://liebreichsoftware.com/tools/de/xrechnung-zugferd-pruefen/)** (100% credited toward the 48h fix if `REJECTED` · [Direct 19 € Checkout](https://liebreichsoftware.com/tools/de/audit-beauftragen/?paket=kosit-pruefbericht-19))
+- **Rejected ERP Export?** [48h Sample Invoice Diagnosis & KoSIT Fix Pack — 390 € final price (§ 19 UStG, no VAT charged)](https://liebreichsoftware.com/de/fixpaket-48h.html?paket=erechnung-fix-390#rechnungskauf-anfrage) · [GitHub Action](https://github.com/Liebreich-Software/xrechnung-en16931-action)
 
 
 ## Install (Zero Mandatory Dependencies)
@@ -193,9 +194,9 @@ liebreich tools-schema --format openai
 - **Public Ed25519 JWKS:** <https://liebreichsoftware.com/.well-known/jwks.json>
 - **Interactive Verifier:** <https://liebreichsoftware.com/verify/>
 - **Pricing (€19 Prepaid Wallet / €49/mo API Pro):** <https://liebreichsoftware.com/pricing/>
-- **19 Zero-Egress Atlassian Forge Apps (Free 1–10 users):** [DORA Resilience Copilot (EU DORA & NIS2)](https://marketplace.atlassian.com/apps/1070319970/dora-resilience-copilot-eu-dora-nis2-ict-risk-engine) · [AIActVault (EU AI Act)](https://marketplace.atlassian.com/apps/3301040444/aiactvault-eu-ai-act-register-art-27-fria-evidence) · [ZeroLeak DLP (Jira)](https://marketplace.atlassian.com/apps/462330006/zeroleak-dlp-gdpr-iso-27001-secret-scanner-for-jira) · [All 19 Forge Apps](https://liebreichsoftware.com/apps/)
-- **4 Offline JetBrains Marketplace IDE Plugins:** [XRechnung 3.0 & ZUGFeRD Validator Lite (FREE)](https://plugins.jetbrains.com/plugin/37588-xrechnung-3-0-zugferd-validator-lite) · [XRechnung Pro](https://plugins.jetbrains.com/plugin/37131-xrechnung-3-0-zugferd-en-16931-live-validator) · [BFSG & WCAG 2.2 AA Live Guard](https://plugins.jetbrains.com/plugin/37130-bfsg-wcag-2-2-aa-live-guard) · [ZeroLeak Secret Guard](https://plugins.jetbrains.com/plugin/37129-zeroleak-secret-pii-guard)
-- **German `01.01.2027` E-Invoice Export Rescue:** [Offline Browser Validator](https://liebreichsoftware.com/tools/de/xrechnung-zugferd-validator/) · [RAM Validator](https://liebreichsoftware.com/tools/de/xrechnung-zugferd-pruefen/) · [48h Sample Fix + KoSIT Report (€390 final, § 19 UStG)](https://liebreichsoftware.com/de/fixpaket-48h.html?paket=erechnung-fix-390#rechnungskauf-anfrage)
+- **Atlassian `Runs on Atlassian` Connect-EOS `31.01.2027` Suite (`19/19` Live Zero-Egress Forge Apps, Free 1–10u):** [Connect-EOS `31.01.2027` Migration Hub](https://liebreichsoftware.com/atlassian-connect-eos-migration/) · [20% DACH Solution Partner Hub](https://liebreichsoftware.com/de/partner/atlassian/) · [Zero-Egress Trust Center](https://liebreichsoftware.com/trust/) · [DORA Resilience Copilot](https://marketplace.atlassian.com/apps/1070319970/dora-resilience-copilot-eu-dora-nis2-ict-risk-engine) · [AIActVault](https://marketplace.atlassian.com/apps/3301040444/aiactvault-eu-ai-act-register-art-27-fria-evidence) · [ZeroLeak DLP (Jira)](https://marketplace.atlassian.com/apps/462330006/zeroleak-dlp-gdpr-iso-27001-secret-scanner-for-jira) · [All 19 Forge Apps](https://liebreichsoftware.com/apps/)
+- **5 Live Offline JetBrains Marketplace IDE Plugins (Zero Egress):** [XRechnung Lite (FREE · #37588)](https://plugins.jetbrains.com/plugin/37588-xrechnung-3-0--zugferd-validator-lite) · [XRechnung Pro (#37131)](https://plugins.jetbrains.com/plugin/37131-xrechnung-3-0--zugferd-en-16931-live-validator) · [ZeroLeak Secret Guard (#37129)](https://plugins.jetbrains.com/plugin/37129-zeroleak-secret--pii-guard) · [BFSG & WCAG 2.2 AA Live Guard (#37130)](https://plugins.jetbrains.com/plugin/37130-bfsg--wcag-2-2-aa-live-guard) · [NIS2 & DORA Guard (#37721)](https://plugins.jetbrains.com/plugin/37721-nis2--dora-live-compliance-guard)
+- **German `01.01.2027` E-Invoice Tools & Official KoSIT Report:** [Free Online Validator + 19 € Official KoSIT `3.0.2` Report (§ 19 UStG, Zero-Storage)](https://liebreichsoftware.com/tools/de/xrechnung-zugferd-pruefen/) · [100% Browser-Offline Validator](https://liebreichsoftware.com/tools/de/xrechnung-zugferd-validator/) · [48h Export Fix Pack (390 € final, § 19 UStG)](https://liebreichsoftware.com/de/fixpaket-48h.html?paket=erechnung-fix-390#rechnungskauf-anfrage)
 
 ## License
 
