@@ -1,0 +1,1072 @@
+#!/usr/bin/env python3
+"""Zero-Egress EN 16931 / XRechnung 3.0.2 / ZUGFeRD 2.3 CI/CD Validator.
+
+Pure Python 3 standard-library engine (zero pip dependencies, zero JVM, zero external network
+calls by default). Validates UBL 2.1 Invoice/CreditNote, UN/CEFACT CII CrossIndustryInvoice,
+and embedded XML streams extracted directly from ZUGFeRD / Factur-X PDFs.
+"""
+
+from __future__ import annotations
+
+import argparse
+from dataclasses import asdict, dataclass
+from datetime import datetime
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+import glob
+import json
+import os
+from pathlib import Path
+import re
+import sys
+from typing import Any
+import xml.etree.ElementTree as ET
+import zlib
+
+XRECHNUNG_3_0_SPEC_ID = "urn:cen.eu:en16931:2017#compliant#urn:xeinkauf.de:kosit:xrechnung_3.0"
+ALLOWED_XRECHNUNG_TYPE_CODES = frozenset({"326", "380", "381", "384", "389", "875", "876", "877"})
+SEPA_PAYMENT_CODES = frozenset({"30", "58", "59"})
+ISO_4217_RE = re.compile(r"^[A-Z]{3}$")
+ISO_COUNTRY_RE = re.compile(r"^[A-Z]{2}$")
+LEITWEG_RE = re.compile(r"^(\d{2,12})(?:-([A-Za-z0-9]{1,30}))?-(\d{2})$")
+EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+IBAN_CLEAN_RE = re.compile(r"^[A-Z]{2}\d{2}[A-Z0-9]{11,30}$")
+DTD_OR_ENTITY_RE = re.compile(rb"<!\s*(?:DOCTYPE|ENTITY)\b", re.IGNORECASE)
+CENT = Decimal("0.01")
+
+VALIDATOR_URL = "https://liebreichsoftware.com/tools/de/xrechnung-zugferd-pruefen/"
+FIX_PACK_URL = "https://liebreichsoftware.com/tools/de/audit-beauftragen/?paket=erechnung-fix-390"
+
+
+@dataclass(frozen=True)
+class Finding:
+    rule_id: str
+    severity: str  # "ERROR" | "WARNING"
+    bt: str
+    title: str
+    message: str
+    remediation: str
+    expected: str = ""
+    actual: str = ""
+
+
+def _local_name(tag: str) -> str:
+    if "}" in tag:
+        return tag.rsplit("}", 1)[1]
+    return tag
+
+
+def _find_child(elem: ET.Element | None, *names: str) -> ET.Element | None:
+    if elem is None:
+        return None
+    for child in elem:
+        if _local_name(child.tag) in names:
+            return child
+    return None
+
+
+def _find_children(elem: ET.Element | None, *names: str) -> list[ET.Element]:
+    if elem is None:
+        return []
+    return [child for child in elem if _local_name(child.tag) in names]
+
+
+def _find_path(elem: ET.Element | None, path: list[str]) -> ET.Element | None:
+    cur = elem
+    for step in path:
+        if cur is None:
+            return None
+        cur = _find_child(cur, step)
+    return cur
+
+
+def _text(elem: ET.Element | None) -> str:
+    if elem is None or elem.text is None:
+        return ""
+    return elem.text.strip()
+
+
+def _parse_decimal(raw: str) -> Decimal | None:
+    cleaned = raw.strip()
+    if not cleaned:
+        return None
+    try:
+        val = Decimal(cleaned)
+    except InvalidOperation:
+        return None
+    if not val.is_finite():
+        return None
+    return val
+
+
+def _fmt_money(val: Decimal | None) -> str:
+    if val is None:
+        return "—"
+    return f"{val.quantize(CENT, rounding=ROUND_HALF_UP):.2f}"
+
+
+def _valid_iso_date(raw: str) -> bool:
+    s = raw.strip()
+    if re.fullmatch(r"\d{4}-\d{2}-\d{2}", s):
+        try:
+            datetime.strptime(s, "%Y-%m-%d")
+            return True
+        except ValueError:
+            return False
+    if re.fullmatch(r"\d{8}", s):
+        try:
+            datetime.strptime(s, "%Y%m%d")
+            return True
+        except ValueError:
+            return False
+    return False
+
+
+def validate_leitweg_id(raw: str) -> tuple[bool, bool, str, str]:
+    """Validate German public-sector Leitweg-ID via ISO 7064 Mod 97-10.
+
+    Returns (looks_like_leitweg, is_valid, expected_check_digit, provided_check_digit).
+    """
+    value = raw.strip()
+    m = LEITWEG_RE.match(value)
+    if not m:
+        return False, False, "", ""
+    grob, fein, provided = m.group(1), m.group(2) or "", m.group(3)
+    base_str = (grob + fein).upper()
+    digits: list[str] = []
+    for ch in base_str:
+        if ch.isdigit():
+            digits.append(ch)
+        elif "A" <= ch <= "Z":
+            digits.append(str(ord(ch) - 55))
+        else:
+            return True, False, "", provided
+    numeric = int("".join(digits) + "00")
+    check = 98 - (numeric % 97)
+    expected = f"{check:02d}"
+    return True, (provided == expected), expected, provided
+
+
+def validate_iban(raw: str) -> bool:
+    cleaned = re.sub(r"\s+", "", raw.strip().upper())
+    if not IBAN_CLEAN_RE.match(cleaned):
+        return False
+    rearranged = cleaned[4:] + cleaned[:4]
+    expanded = "".join(ch if ch.isdigit() else str(ord(ch) - 55) for ch in rearranged)
+    return int(expanded) % 97 == 1
+
+
+def extract_xml_from_pdf(pdf_bytes: bytes) -> bytes | None:
+    """Extract embedded ZUGFeRD / Factur-X / XRechnung XML from raw PDF bytes (pure stdlib)."""
+    # 1) Plain embedded XML directly inside PDF stream
+    for marker_start, marker_end in [
+        (b"<rsm:CrossIndustryInvoice", b"</rsm:CrossIndustryInvoice>"),
+        (b"<CrossIndustryInvoice", b"</CrossIndustryInvoice>"),
+        (b"<ubl:Invoice", b"</ubl:Invoice>"),
+        (b"<Invoice", b"</Invoice>"),
+    ]:
+        idx = pdf_bytes.find(marker_start)
+        if idx != -1:
+            end_idx = pdf_bytes.find(marker_end, idx)
+            if end_idx != -1:
+                xml_start = pdf_bytes.rfind(b"<?xml", max(0, idx - 256), idx)
+                start = xml_start if xml_start != -1 else idx
+                return pdf_bytes[start : end_idx + len(marker_end)]
+
+    # 2) FlateDecode compressed streams inside PDF
+    for match in re.finditer(rb"stream\r?\n(.*?)\r?\nendstream", pdf_bytes, re.DOTALL):
+        raw_stream = match.group(1)
+        for candidate in (raw_stream,):
+            try:
+                decompressed = zlib.decompress(candidate)
+            except zlib.error:
+                continue
+            if b"CrossIndustryInvoice" in decompressed or b"<Invoice" in decompressed or b":Invoice" in decompressed:
+                return decompressed.strip()
+    return None
+
+
+def _extract_ubl(root: ET.Element) -> dict[str, Any]:
+    local_root = _local_name(root.tag)
+    is_credit_note = local_root == "CreditNote"
+    line_tag = "CreditNoteLine" if is_credit_note else "InvoiceLine"
+    type_tag = "CreditNoteTypeCode" if is_credit_note else "InvoiceTypeCode"
+
+    supplier_party = _find_path(root, ["AccountingSupplierParty", "Party"])
+    customer_party = _find_path(root, ["AccountingCustomerParty", "Party"])
+    supplier_addr = _find_child(supplier_party, "PostalAddress")
+    customer_addr = _find_child(customer_party, "PostalAddress")
+    supplier_contact = _find_child(supplier_party, "Contact")
+
+    seller_vat = ""
+    seller_tax = ""
+    for tax_scheme in _find_children(supplier_party, "PartyTaxScheme"):
+        cid = _text(_find_child(tax_scheme, "CompanyID"))
+        scheme_id = _text(_find_path(tax_scheme, ["TaxScheme", "ID"])).upper()
+        if scheme_id == "VAT" and cid:
+            seller_vat = cid
+        elif cid and not seller_tax:
+            seller_tax = cid
+
+    payment_means = _find_child(root, "PaymentMeans")
+    pm_code = _text(_find_child(payment_means, "PaymentMeansCode"))
+    payee_iban = _text(_find_path(payment_means, ["PayeeFinancialAccount", "ID"]))
+
+    doc_allowances = Decimal("0")
+    doc_charges = Decimal("0")
+    for ac in _find_children(root, "AllowanceCharge"):
+        ind = _text(_find_child(ac, "ChargeIndicator")).lower()
+        amt = _parse_decimal(_text(_find_child(ac, "Amount")))
+        if amt is not None:
+            if ind == "true":
+                doc_charges += amt
+            elif ind == "false":
+                doc_allowances += amt
+
+    line_amounts: list[Decimal] = []
+    line_nodes = _find_children(root, line_tag)
+    for ln in line_nodes:
+        amt = _parse_decimal(_text(_find_child(ln, "LineExtensionAmount")))
+        if amt is not None:
+            line_amounts.append(amt)
+
+    tax_total_node = _find_child(root, "TaxTotal")
+    tax_total_amount = _parse_decimal(_text(_find_child(tax_total_node, "TaxAmount")))
+    vat_breakdowns: list[dict[str, Any]] = []
+    for sub in _find_children(tax_total_node, "TaxSubtotal"):
+        taxable = _parse_decimal(_text(_find_child(sub, "TaxableAmount")))
+        tax_amt = _parse_decimal(_text(_find_child(sub, "TaxAmount")))
+        cat = _find_child(sub, "TaxCategory")
+        cat_code = _text(_find_child(cat, "ID"))
+        rate = _parse_decimal(_text(_find_child(cat, "Percent")))
+        vat_breakdowns.append(
+            {"category": cat_code, "rate": rate, "taxable": taxable, "tax_amount": tax_amt}
+        )
+
+    monetary = _find_child(root, "LegalMonetaryTotal")
+    return {
+        "syntax": "UBL 2.1",
+        "customization_id": _text(_find_child(root, "CustomizationID")),
+        "invoice_number": _text(_find_child(root, "ID")),
+        "issue_date": _text(_find_child(root, "IssueDate")),
+        "type_code": _text(_find_child(root, type_tag)),
+        "currency": _text(_find_child(root, "DocumentCurrencyCode")),
+        "buyer_reference": _text(_find_child(root, "BuyerReference")),
+        "seller_name": _text(_find_path(supplier_party, ["PartyLegalEntity", "RegistrationName"]))
+        or _text(_find_path(supplier_party, ["PartyName", "Name"])),
+        "seller_city": _text(_find_child(supplier_addr, "CityName")),
+        "seller_postcode": _text(_find_child(supplier_addr, "PostalZone")),
+        "seller_country": _text(_find_path(supplier_addr, ["Country", "IdentificationCode"])),
+        "seller_vat_id": seller_vat,
+        "seller_tax_id": seller_tax,
+        "has_seller_contact": supplier_contact is not None,
+        "seller_contact_name": _text(_find_child(supplier_contact, "Name")),
+        "seller_contact_phone": _text(_find_child(supplier_contact, "Telephone")),
+        "seller_contact_email": _text(_find_child(supplier_contact, "ElectronicMail")),
+        "buyer_name": _text(_find_path(customer_party, ["PartyLegalEntity", "RegistrationName"]))
+        or _text(_find_path(customer_party, ["PartyName", "Name"])),
+        "buyer_city": _text(_find_child(customer_addr, "CityName")),
+        "buyer_postcode": _text(_find_child(customer_addr, "PostalZone")),
+        "buyer_country": _text(_find_path(customer_addr, ["Country", "IdentificationCode"])),
+        "has_payment_means": payment_means is not None,
+        "payment_means_code": pm_code,
+        "payee_iban": payee_iban,
+        "line_count": len(line_nodes),
+        "line_amounts": line_amounts,
+        "computed_doc_allowances": doc_allowances,
+        "computed_doc_charges": doc_charges,
+        "vat_breakdowns": vat_breakdowns,
+        "line_extension_total": _parse_decimal(_text(_find_child(monetary, "LineExtensionAmount"))),
+        "allowance_total": _parse_decimal(_text(_find_child(monetary, "AllowanceTotalAmount"))),
+        "charge_total": _parse_decimal(_text(_find_child(monetary, "ChargeTotalAmount"))),
+        "tax_exclusive_total": _parse_decimal(_text(_find_child(monetary, "TaxExclusiveAmount"))),
+        "tax_total": tax_total_amount,
+        "tax_inclusive_total": _parse_decimal(_text(_find_child(monetary, "TaxInclusiveAmount"))),
+        "prepaid_amount": _parse_decimal(_text(_find_child(monetary, "PrepaidAmount"))),
+        "payable_rounding": _parse_decimal(_text(_find_child(monetary, "PayableRoundingAmount"))),
+        "payable_amount": _parse_decimal(_text(_find_child(monetary, "PayableAmount"))),
+    }
+
+
+def _extract_cii(root: ET.Element) -> dict[str, Any]:
+    ctx = _find_child(root, "ExchangedDocumentContext")
+    doc = _find_child(root, "ExchangedDocument")
+    tx = _find_child(root, "SupplyChainTradeTransaction")
+    agreement = _find_child(tx, "ApplicableHeaderTradeAgreement")
+    settlement = _find_child(tx, "ApplicableHeaderTradeSettlement")
+
+    seller = _find_child(agreement, "SellerTradeParty")
+    buyer = _find_child(agreement, "BuyerTradeParty")
+    seller_addr = _find_child(seller, "PostalTradeAddress")
+    buyer_addr = _find_child(buyer, "PostalTradeAddress")
+    seller_contact = _find_child(seller, "DefinedTradeContact")
+
+    seller_vat = ""
+    seller_tax = ""
+    for reg in _find_children(seller, "SpecifiedTaxRegistration"):
+        id_node = _find_child(reg, "ID")
+        cid = _text(id_node)
+        scheme = (id_node.attrib.get("schemeID", "") if id_node is not None else "").upper()
+        if scheme == "VA" and cid:
+            seller_vat = cid
+        elif cid and not seller_tax:
+            seller_tax = cid
+
+    payment_means = _find_child(settlement, "SpecifiedTradeSettlementPaymentMeans")
+    pm_code = _text(_find_child(payment_means, "TypeCode"))
+    payee_iban = _text(_find_path(payment_means, ["PayeePartyCreditorFinancialAccount", "IBANID"]))
+
+    doc_allowances = Decimal("0")
+    doc_charges = Decimal("0")
+    for ac in _find_children(settlement, "SpecifiedTradeAllowanceCharge"):
+        ind_node = _find_path(ac, ["ChargeIndicator", "Indicator"])
+        ind = _text(ind_node).lower()
+        amt = _parse_decimal(_text(_find_child(ac, "ActualAmount")))
+        if amt is not None:
+            if ind == "true":
+                doc_charges += amt
+            elif ind == "false":
+                doc_allowances += amt
+
+    line_nodes = _find_children(tx, "IncludedSupplyChainTradeLineItem")
+    line_amounts: list[Decimal] = []
+    for ln in line_nodes:
+        amt = _parse_decimal(
+            _text(_find_path(ln, ["SpecifiedLineTradeSettlement", "SpecifiedTradeSettlementLineMonetarySummation", "LineTotalAmount"]))
+        )
+        if amt is not None:
+            line_amounts.append(amt)
+
+    vat_breakdowns: list[dict[str, Any]] = []
+    for tax in _find_children(settlement, "ApplicableTradeTax"):
+        vat_breakdowns.append(
+            {
+                "category": _text(_find_child(tax, "CategoryCode")),
+                "rate": _parse_decimal(_text(_find_child(tax, "RateApplicablePercent"))),
+                "taxable": _parse_decimal(_text(_find_child(tax, "BasisAmount"))),
+                "tax_amount": _parse_decimal(_text(_find_child(tax, "CalculatedAmount"))),
+            }
+        )
+
+    monetary = _find_child(settlement, "SpecifiedTradeSettlementHeaderMonetarySummation")
+    return {
+        "syntax": "UN/CEFACT CII",
+        "customization_id": _text(_find_path(ctx, ["GuidelineSpecifiedDocumentContextParameter", "ID"])),
+        "invoice_number": _text(_find_child(doc, "ID")),
+        "issue_date": _text(_find_path(doc, ["IssueDateTime", "DateTimeString"])),
+        "type_code": _text(_find_child(doc, "TypeCode")),
+        "currency": _text(_find_child(settlement, "InvoiceCurrencyCode")),
+        "buyer_reference": _text(_find_child(agreement, "BuyerReference")),
+        "seller_name": _text(_find_child(seller, "Name")),
+        "seller_city": _text(_find_child(seller_addr, "CityName")),
+        "seller_postcode": _text(_find_child(seller_addr, "PostcodeCode")),
+        "seller_country": _text(_find_child(seller_addr, "CountryID")),
+        "seller_vat_id": seller_vat,
+        "seller_tax_id": seller_tax,
+        "has_seller_contact": seller_contact is not None,
+        "seller_contact_name": _text(_find_child(seller_contact, "PersonName"))
+        or _text(_find_child(seller_contact, "DepartmentName")),
+        "seller_contact_phone": _text(_find_path(seller_contact, ["TelephoneUniversalCommunication", "CompleteNumber"])),
+        "seller_contact_email": _text(_find_path(seller_contact, ["EmailURIUniversalCommunication", "URIID"])),
+        "buyer_name": _text(_find_child(buyer, "Name")),
+        "buyer_city": _text(_find_child(buyer_addr, "CityName")),
+        "buyer_postcode": _text(_find_child(buyer_addr, "PostcodeCode")),
+        "buyer_country": _text(_find_child(buyer_addr, "CountryID")),
+        "has_payment_means": payment_means is not None,
+        "payment_means_code": pm_code,
+        "payee_iban": payee_iban,
+        "line_count": len(line_nodes),
+        "line_amounts": line_amounts,
+        "computed_doc_allowances": doc_allowances,
+        "computed_doc_charges": doc_charges,
+        "vat_breakdowns": vat_breakdowns,
+        "line_extension_total": _parse_decimal(_text(_find_child(monetary, "LineTotalAmount"))),
+        "allowance_total": _parse_decimal(_text(_find_child(monetary, "AllowanceTotalAmount"))),
+        "charge_total": _parse_decimal(_text(_find_child(monetary, "ChargeTotalAmount"))),
+        "tax_exclusive_total": _parse_decimal(_text(_find_child(monetary, "TaxBasisTotalAmount"))),
+        "tax_total": _parse_decimal(_text(_find_child(monetary, "TaxTotalAmount"))),
+        "tax_inclusive_total": _parse_decimal(_text(_find_child(monetary, "GrandTotalAmount"))),
+        "prepaid_amount": _parse_decimal(_text(_find_child(monetary, "TotalPrepaidAmount"))),
+        "payable_rounding": _parse_decimal(_text(_find_child(monetary, "RoundingAmount"))),
+        "payable_amount": _parse_decimal(_text(_find_child(monetary, "DuePayableAmount"))),
+    }
+
+
+def validate_xml_bytes(
+    xml_bytes: bytes,
+    *,
+    file_label: str = "invoice.xml",
+    profile: str = "auto",
+) -> dict[str, Any]:
+    findings: list[Finding] = []
+
+    if DTD_OR_ENTITY_RE.search(xml_bytes):
+        findings.append(
+            Finding(
+                rule_id="XML-XXE-GUARD",
+                severity="ERROR",
+                bt="XML",
+                title="Forbidden DTD/ENTITY declaration detected",
+                message="XML contains a DOCTYPE or ENTITY declaration which is forbidden in EN 16931 / XRechnung.",
+                remediation="Remove all <!DOCTYPE ...> and <!ENTITY ...> declarations from the invoice XML.",
+            )
+        )
+        return _build_result(file_label, "UNKNOWN", profile, {}, findings)
+
+    try:
+        root = ET.fromstring(xml_bytes)
+    except ET.ParseError as exc:
+        findings.append(
+            Finding(
+                rule_id="XML-WELLFORMED",
+                severity="ERROR",
+                bt="XML",
+                title="Malformed XML syntax",
+                message=f"XML parser error: {exc}",
+                remediation="Fix XML well-formedness (closing tags, escaping &, UTF-8 encoding) before submission.",
+            )
+        )
+        return _build_result(file_label, "UNKNOWN", profile, {}, findings)
+
+    root_local = _local_name(root.tag)
+    if root_local in ("Invoice", "CreditNote"):
+        data = _extract_ubl(root)
+    elif root_local == "CrossIndustryInvoice":
+        data = _extract_cii(root)
+    else:
+        findings.append(
+            Finding(
+                rule_id="EN16931-SYNTAX",
+                severity="ERROR",
+                bt="ROOT",
+                title="Unsupported root element",
+                message=f"Root element <{root_local}> is neither UBL 2.1 (Invoice/CreditNote) nor UN/CEFACT CII (CrossIndustryInvoice).",
+                remediation="Export the e-invoice as UBL 2.1 Invoice/CreditNote or UN/CEFACT CII CrossIndustryInvoice.",
+            )
+        )
+        return _build_result(file_label, root_local, profile, {}, findings)
+
+    spec_id = data["customization_id"]
+    detected_xr = "xrechnung" in spec_id.lower()
+    is_xrechnung = profile == "xrechnung-3.0" or (profile == "auto" and detected_xr)
+    effective_profile = "xrechnung-3.0" if is_xrechnung else "en16931"
+
+    # --- Core EN 16931 Header Rules ---
+    if not spec_id:
+        findings.append(
+            Finding(
+                "BR-01",
+                "ERROR",
+                "BT-24",
+                "Missing CustomizationID (BT-24)",
+                "Specification identifier (BT-24) is mandatory.",
+                f"Set BT-24 to '{XRECHNUNG_3_0_SPEC_ID}' (for XRechnung 3.0) or the EN 16931 URN.",
+                expected=XRECHNUNG_3_0_SPEC_ID,
+            )
+        )
+    elif is_xrechnung and not spec_id.startswith(XRECHNUNG_3_0_SPEC_ID):
+        findings.append(
+            Finding(
+                "BR-DE-21",
+                "ERROR" if profile == "xrechnung-3.0" else "WARNING",
+                "BT-24",
+                "Non-XRechnung-3.0 CustomizationID",
+                f"CustomizationID '{spec_id}' does not match XRechnung 3.0.x.",
+                f"Update BT-24 to '{XRECHNUNG_3_0_SPEC_ID}'.",
+                expected=XRECHNUNG_3_0_SPEC_ID,
+                actual=spec_id,
+            )
+        )
+
+    if not data["invoice_number"]:
+        findings.append(
+            Finding("BR-02", "ERROR", "BT-1", "Missing invoice number", "Invoice number (BT-1) must not be empty.", "Populate <cbc:ID> / <ram:ID> with a unique invoice number.")
+        )
+
+    if not data["issue_date"] or not _valid_iso_date(data["issue_date"]):
+        findings.append(
+            Finding(
+                "BR-03",
+                "ERROR",
+                "BT-2",
+                "Missing or invalid issue date",
+                f"Invoice issue date (BT-2) '{data['issue_date']}' is missing or not a valid YYYY-MM-DD / YYYYMMDD date.",
+                "Provide a valid calendar date in ISO format (e.g. 2027-01-15 or 20270115).",
+                expected="YYYY-MM-DD",
+                actual=data["issue_date"],
+            )
+        )
+
+    if not data["type_code"]:
+        findings.append(
+            Finding("BR-04", "ERROR", "BT-3", "Missing invoice type code", "Invoice type code (BT-3) is required.", "Set BT-3 to '380' (Commercial Invoice) or '381' (Credit Note).", expected="380")
+        )
+    elif is_xrechnung and data["type_code"] not in ALLOWED_XRECHNUNG_TYPE_CODES:
+        findings.append(
+            Finding(
+                "BR-DE-17",
+                "ERROR",
+                "BT-3",
+                "Disallowed TypeCode for XRechnung 3.0",
+                f"TypeCode '{data['type_code']}' is not permitted in XRechnung 3.0.",
+                "Use an allowed UNTDID 1001 code: 326, 380, 381, 384, 389, 875, 876, or 877.",
+                expected="380",
+                actual=data["type_code"],
+            )
+        )
+
+    if not ISO_4217_RE.match(data["currency"]):
+        findings.append(
+            Finding(
+                "BR-05",
+                "ERROR",
+                "BT-5",
+                "Invalid or missing currency code",
+                f"DocumentCurrencyCode (BT-5) '{data['currency']}' is not a valid 3-letter ISO 4217 code.",
+                "Set BT-5 to a valid ISO 4217 currency code such as 'EUR'.",
+                expected="EUR",
+                actual=data["currency"],
+            )
+        )
+
+    # --- Seller & Buyer Party Rules ---
+    if not data["seller_name"]:
+        findings.append(Finding("BR-06", "ERROR", "BT-27", "Missing seller name", "Seller name (BT-27) is mandatory.", "Populate seller RegistrationName / Name."))
+    if not data["buyer_name"]:
+        findings.append(Finding("BR-07", "ERROR", "BT-44", "Missing buyer name", "Buyer name (BT-44) is mandatory.", "Populate buyer RegistrationName / Name."))
+    if not ISO_COUNTRY_RE.match(data["seller_country"]):
+        findings.append(Finding("BR-09", "ERROR", "BT-40", "Invalid seller country code", f"Seller country '{data['seller_country']}' must be ISO 3166-1 alpha-2.", "Set seller country code (e.g. 'DE').", expected="DE", actual=data["seller_country"]))
+    if not ISO_COUNTRY_RE.match(data["buyer_country"]):
+        findings.append(Finding("BR-11", "ERROR", "BT-55", "Invalid buyer country code", f"Buyer country '{data['buyer_country']}' must be ISO 3166-1 alpha-2.", "Set buyer country code (e.g. 'DE').", expected="DE", actual=data["buyer_country"]))
+
+    if not data["seller_vat_id"] and not data["seller_tax_id"]:
+        findings.append(
+            Finding(
+                "BR-S-02",
+                "ERROR",
+                "BT-31 / BT-32",
+                "Missing seller VAT ID or tax registration",
+                "Seller must provide either VAT identifier (BT-31) or tax registration identifier (BT-32).",
+                "Add Seller VAT ID (schemeID='VA' / TaxScheme='VAT') or Tax ID.",
+            )
+        )
+
+    # --- German XRechnung BR-DE Rules ---
+    if is_xrechnung:
+        if not data["buyer_reference"]:
+            findings.append(
+                Finding(
+                    "BR-DE-15",
+                    "ERROR",
+                    "BT-10",
+                    "Missing BuyerReference / Leitweg-ID (BT-10)",
+                    "XRechnung strictly requires BuyerReference (BT-10) — e.g. Leitweg-ID for public authorities or cost center/order ref for B2B.",
+                    "Populate <cbc:BuyerReference> / <ram:BuyerReference> (e.g. Leitweg-ID 991-12345-67 or B2B reference).",
+                )
+            )
+        else:
+            looks_lw, lw_valid, exp_chk, prov_chk = validate_leitweg_id(data["buyer_reference"])
+            if looks_lw and not lw_valid:
+                findings.append(
+                    Finding(
+                        "BR-DE-15-CHECKSUM",
+                        "ERROR",
+                        "BT-10",
+                        "Invalid Leitweg-ID ISO 7064 Mod 97-10 check digit",
+                        f"Leitweg-ID '{data['buyer_reference']}' has check digit '{prov_chk}', expected '{exp_chk}'.",
+                        f"Correct the trailing 2 check digits of BT-10 to '{exp_chk}'.",
+                        expected=exp_chk,
+                        actual=prov_chk,
+                    )
+                )
+
+        if not data["has_payment_means"] or not data["payment_means_code"]:
+            findings.append(
+                Finding(
+                    "BR-DE-1",
+                    "ERROR",
+                    "BG-16 / BT-81",
+                    "Missing payment instructions (BG-16 / BT-81)",
+                    "XRechnung requires payment instructions with a valid UNCL 4461 payment means code (BT-81).",
+                    "Add PaymentMeans / SpecifiedTradeSettlementPaymentMeans with code 58 (SEPA Credit Transfer).",
+                    expected="58",
+                )
+            )
+        elif data["payment_means_code"] in SEPA_PAYMENT_CODES:
+            if not data["payee_iban"]:
+                findings.append(
+                    Finding(
+                        "BR-DE-23-a",
+                        "ERROR",
+                        "BT-84",
+                        "Missing IBAN for SEPA credit transfer",
+                        f"PaymentMeansCode '{data['payment_means_code']}' requires a payee IBAN (BT-84).",
+                        "Provide PayeeFinancialAccount/ID (UBL) or PayeePartyCreditorFinancialAccount/IBANID (CII).",
+                    )
+                )
+            elif not validate_iban(data["payee_iban"]):
+                findings.append(
+                    Finding(
+                        "BR-DE-23-IBAN",
+                        "ERROR",
+                        "BT-84",
+                        "Invalid payee IBAN checksum",
+                        f"Payee IBAN '{data['payee_iban']}' failed ISO 13616 Mod-97 checksum validation.",
+                        "Verify and correct the IBAN digits in BT-84.",
+                        actual=data["payee_iban"],
+                    )
+                )
+
+        if not data["has_seller_contact"]:
+            findings.append(
+                Finding(
+                    "BR-DE-2",
+                    "ERROR",
+                    "BG-6",
+                    "Missing Seller Contact group (BG-6)",
+                    "XRechnung mandates seller contact details (name, phone, email).",
+                    "Add <cac:Contact> (UBL) or <ram:DefinedTradeContact> (CII) with Name, Telephone, and Email.",
+                )
+            )
+        else:
+            if not data["seller_contact_name"]:
+                findings.append(Finding("BR-DE-5", "ERROR", "BT-41", "Missing seller contact name", "Seller contact point (BT-41) is mandatory in XRechnung.", "Set seller contact name or department."))
+            phone_digits = re.sub(r"\D+", "", data["seller_contact_phone"])
+            if len(phone_digits) < 3:
+                findings.append(Finding("BR-DE-6", "ERROR", "BT-42", "Missing or invalid seller contact phone", "Seller contact telephone (BT-42) must contain at least 3 digits.", "Provide a valid telephone number (e.g. +49 30 1234567).", actual=data["seller_contact_phone"]))
+            if not EMAIL_RE.match(data["seller_contact_email"]):
+                findings.append(Finding("BR-DE-7", "ERROR", "BT-43", "Missing or invalid seller contact email", "Seller contact email (BT-43) must be a valid email address.", "Provide a valid billing email address (e.g. billing@example.de).", actual=data["seller_contact_email"]))
+
+        if not data["seller_city"]:
+            findings.append(Finding("BR-DE-3", "ERROR", "BT-37", "Missing seller city", "Seller postal address city (BT-37) is required in XRechnung.", "Populate seller CityName."))
+        if not data["seller_postcode"]:
+            findings.append(Finding("BR-DE-4", "ERROR", "BT-38", "Missing seller postal code", "Seller postal code (BT-38) is required in XRechnung.", "Populate seller PostalZone / PostcodeCode."))
+        if not data["buyer_city"]:
+            findings.append(Finding("BR-DE-8", "ERROR", "BT-52", "Missing buyer city", "Buyer postal address city (BT-52) is required in XRechnung.", "Populate buyer CityName."))
+        if not data["buyer_postcode"]:
+            findings.append(Finding("BR-DE-9", "ERROR", "BT-53", "Missing buyer postal code", "Buyer postal code (BT-53) is required in XRechnung.", "Populate buyer PostalZone / PostcodeCode."))
+
+    # --- Lines & Exact Decimal Arithmetic Rules (BR-16, BR-CO-10..16, BR-S-08/09) ---
+    if data["line_count"] <= 0:
+        findings.append(Finding("BR-16", "ERROR", "BG-25", "No invoice lines found", "An EN 16931 invoice must contain at least one invoice line (BG-25).", "Add at least one InvoiceLine / IncludedSupplyChainTradeLineItem."))
+
+    computed_line_sum = sum(data["line_amounts"], Decimal("0")).quantize(CENT, rounding=ROUND_HALF_UP)
+    line_ext = data["line_extension_total"]
+    allow_tot = data["allowance_total"]
+    charge_tot = data["charge_total"]
+    tax_excl = data["tax_exclusive_total"]
+    tax_tot = data["tax_total"]
+    tax_incl = data["tax_inclusive_total"]
+    prepaid = data["prepaid_amount"] or Decimal("0")
+    rounding = data["payable_rounding"] or Decimal("0")
+    payable = data["payable_amount"]
+
+    if line_ext is None:
+        findings.append(Finding("BR-12", "ERROR", "BT-106", "Missing sum of invoice line net amounts", "BT-106 (LineExtensionAmount / LineTotalAmount) is mandatory.", f"Set BT-106 to {_fmt_money(computed_line_sum)}.", expected=_fmt_money(computed_line_sum)))
+    elif data["line_amounts"] and line_ext.quantize(CENT, rounding=ROUND_HALF_UP) != computed_line_sum:
+        findings.append(
+            Finding(
+                "BR-CO-10",
+                "ERROR",
+                "BT-106",
+                "Invoice line net sum mismatch",
+                f"Reported BT-106 ({_fmt_money(line_ext)}) != sum of line net amounts ({_fmt_money(computed_line_sum)}).",
+                f"Set BT-106 to exact sum {_fmt_money(computed_line_sum)}.",
+                expected=_fmt_money(computed_line_sum),
+                actual=_fmt_money(line_ext),
+            )
+        )
+
+    if allow_tot is not None and allow_tot.quantize(CENT, rounding=ROUND_HALF_UP) != data["computed_doc_allowances"].quantize(CENT, rounding=ROUND_HALF_UP):
+        findings.append(
+            Finding(
+                "BR-CO-11",
+                "ERROR",
+                "BT-107",
+                "Document allowances sum mismatch",
+                f"BT-107 ({_fmt_money(allow_tot)}) != sum of document allowances ({_fmt_money(data['computed_doc_allowances'])}).",
+                f"Set BT-107 to {_fmt_money(data['computed_doc_allowances'])}.",
+                expected=_fmt_money(data["computed_doc_allowances"]),
+                actual=_fmt_money(allow_tot),
+            )
+        )
+
+    if charge_tot is not None and charge_tot.quantize(CENT, rounding=ROUND_HALF_UP) != data["computed_doc_charges"].quantize(CENT, rounding=ROUND_HALF_UP):
+        findings.append(
+            Finding(
+                "BR-CO-12",
+                "ERROR",
+                "BT-108",
+                "Document charges sum mismatch",
+                f"BT-108 ({_fmt_money(charge_tot)}) != sum of document charges ({_fmt_money(data['computed_doc_charges'])}).",
+                f"Set BT-108 to {_fmt_money(data['computed_doc_charges'])}.",
+                expected=_fmt_money(data["computed_doc_charges"]),
+                actual=_fmt_money(charge_tot),
+            )
+        )
+
+    if line_ext is not None:
+        expected_tax_excl = (line_ext - (allow_tot or Decimal("0")) + (charge_tot or Decimal("0"))).quantize(CENT, rounding=ROUND_HALF_UP)
+        if tax_excl is None:
+            findings.append(Finding("BR-13", "ERROR", "BT-109", "Missing invoice total without VAT", "BT-109 (TaxExclusiveAmount / TaxBasisTotalAmount) is mandatory.", f"Set BT-109 to {_fmt_money(expected_tax_excl)}.", expected=_fmt_money(expected_tax_excl)))
+        elif tax_excl.quantize(CENT, rounding=ROUND_HALF_UP) != expected_tax_excl:
+            findings.append(
+                Finding(
+                    "BR-CO-13",
+                    "ERROR",
+                    "BT-109",
+                    "Invoice net total mismatch",
+                    f"BT-109 ({_fmt_money(tax_excl)}) != BT-106 - BT-107 + BT-108 ({_fmt_money(expected_tax_excl)}).",
+                    f"Set BT-109 to {_fmt_money(expected_tax_excl)}.",
+                    expected=_fmt_money(expected_tax_excl),
+                    actual=_fmt_money(tax_excl),
+                )
+            )
+
+    vat_breakdowns = data["vat_breakdowns"]
+    if vat_breakdowns:
+        taxable_sum = sum((v["taxable"] for v in vat_breakdowns if v["taxable"] is not None), Decimal("0")).quantize(CENT, rounding=ROUND_HALF_UP)
+        vat_sum = sum((v["tax_amount"] for v in vat_breakdowns if v["tax_amount"] is not None), Decimal("0")).quantize(CENT, rounding=ROUND_HALF_UP)
+        if tax_excl is not None and abs(taxable_sum - tax_excl.quantize(CENT, rounding=ROUND_HALF_UP)) > CENT:
+            findings.append(
+                Finding(
+                    "BR-S-08",
+                    "ERROR",
+                    "BT-116 / BT-109",
+                    "VAT breakdown taxable bases do not match net total",
+                    f"Sum of BG-23 taxable amounts ({_fmt_money(taxable_sum)}) != BT-109 ({_fmt_money(tax_excl)}).",
+                    "Reconcile VAT category taxable bases (BT-116) against BT-109.",
+                    expected=_fmt_money(tax_excl),
+                    actual=_fmt_money(taxable_sum),
+                )
+            )
+        if tax_tot is not None and vat_sum != tax_tot.quantize(CENT, rounding=ROUND_HALF_UP):
+            findings.append(
+                Finding(
+                    "BR-CO-14",
+                    "ERROR",
+                    "BT-110",
+                    "Invoice total VAT does not match VAT breakdown sum",
+                    f"BT-110 ({_fmt_money(tax_tot)}) != sum of BG-23 tax amounts ({_fmt_money(vat_sum)}).",
+                    f"Set BT-110 to {_fmt_money(vat_sum)}.",
+                    expected=_fmt_money(vat_sum),
+                    actual=_fmt_money(tax_tot),
+                )
+            )
+        for v in vat_breakdowns:
+            if v["taxable"] is not None and v["rate"] is not None and v["tax_amount"] is not None:
+                expected_vat = (v["taxable"] * v["rate"] / Decimal("100")).quantize(CENT, rounding=ROUND_HALF_UP)
+                if abs(v["tax_amount"].quantize(CENT, rounding=ROUND_HALF_UP) - expected_vat) > CENT:
+                    findings.append(
+                        Finding(
+                            "BR-S-09",
+                            "ERROR",
+                            "BT-117",
+                            "VAT category tax amount arithmetic error",
+                            f"Category '{v['category']}' tax {_fmt_money(v['tax_amount'])} != {_fmt_money(v['taxable'])} * {v['rate']}% ({_fmt_money(expected_vat)}).",
+                            f"Set BT-117 for category '{v['category']}' to {_fmt_money(expected_vat)}.",
+                            expected=_fmt_money(expected_vat),
+                            actual=_fmt_money(v["tax_amount"]),
+                        )
+                    )
+
+    if tax_excl is not None:
+        expected_gross = (tax_excl + (tax_tot or Decimal("0"))).quantize(CENT, rounding=ROUND_HALF_UP)
+        if tax_incl is None:
+            findings.append(Finding("BR-14", "ERROR", "BT-112", "Missing invoice total with VAT", "BT-112 (TaxInclusiveAmount / GrandTotalAmount) is mandatory.", f"Set BT-112 to {_fmt_money(expected_gross)}.", expected=_fmt_money(expected_gross)))
+        elif tax_incl.quantize(CENT, rounding=ROUND_HALF_UP) != expected_gross:
+            findings.append(
+                Finding(
+                    "BR-CO-15",
+                    "ERROR",
+                    "BT-112",
+                    "Invoice gross total mismatch",
+                    f"BT-112 ({_fmt_money(tax_incl)}) != BT-109 ({_fmt_money(tax_excl)}) + BT-110 ({_fmt_money(tax_tot or Decimal('0'))}) = {_fmt_money(expected_gross)}.",
+                    f"Set BT-112 to exact gross total {_fmt_money(expected_gross)}.",
+                    expected=_fmt_money(expected_gross),
+                    actual=_fmt_money(tax_incl),
+                )
+            )
+
+    if tax_incl is not None:
+        expected_payable = (tax_incl - prepaid + rounding).quantize(CENT, rounding=ROUND_HALF_UP)
+        if payable is None:
+            findings.append(Finding("BR-15", "ERROR", "BT-115", "Missing amount due for payment", "BT-115 (PayableAmount / DuePayableAmount) is mandatory.", f"Set BT-115 to {_fmt_money(expected_payable)}.", expected=_fmt_money(expected_payable)))
+        elif payable.quantize(CENT, rounding=ROUND_HALF_UP) != expected_payable:
+            findings.append(
+                Finding(
+                    "BR-CO-16",
+                    "ERROR",
+                    "BT-115",
+                    "Amount due for payment mismatch",
+                    f"BT-115 ({_fmt_money(payable)}) != BT-112 - BT-113 + BT-114 ({_fmt_money(expected_payable)}).",
+                    f"Set BT-115 to {_fmt_money(expected_payable)}.",
+                    expected=_fmt_money(expected_payable),
+                    actual=_fmt_money(payable),
+                )
+            )
+
+    totals_summary = {
+        "line_extension_reported": _fmt_money(line_ext),
+        "line_extension_computed": _fmt_money(computed_line_sum),
+        "tax_exclusive_reported": _fmt_money(tax_excl),
+        "tax_total_reported": _fmt_money(tax_tot),
+        "tax_inclusive_reported": _fmt_money(tax_incl),
+        "payable_reported": _fmt_money(payable),
+        "currency": data["currency"],
+    }
+    return _build_result(file_label, data["syntax"], effective_profile, totals_summary, findings)
+
+
+def _build_result(
+    file_label: str,
+    syntax: str,
+    profile: str,
+    totals: dict[str, Any],
+    findings: list[Finding],
+) -> dict[str, Any]:
+    errors = [f for f in findings if f.severity == "ERROR"]
+    warnings = [f for f in findings if f.severity == "WARNING"]
+    return {
+        "file": file_label,
+        "syntax": syntax,
+        "profile": profile,
+        "valid": len(errors) == 0,
+        "errorCount": len(errors),
+        "warningCount": len(warnings),
+        "totals": totals,
+        "findings": [asdict(f) for f in findings],
+    }
+
+
+def validate_file(path: Path, *, profile: str = "auto") -> dict[str, Any]:
+    raw = path.read_bytes()
+    label = str(path)
+    if path.suffix.lower() == ".pdf" or raw.startswith(b"%PDF-"):
+        extracted = extract_xml_from_pdf(raw)
+        if not extracted:
+            return _build_result(
+                label,
+                "PDF (no embedded EN 16931 XML)",
+                profile,
+                {},
+                [
+                    Finding(
+                        rule_id="ZUGFERD-XML-MISSING",
+                        severity="ERROR",
+                        bt="PDF/A-3",
+                        title="No embedded ZUGFeRD / Factur-X XML found in PDF",
+                        message="PDF file does not contain an extractable CrossIndustryInvoice or UBL XML stream.",
+                        remediation="Embed a compliant factur-x.xml / zugferd-invoice.xml attachment inside the PDF/A-3 container.",
+                    )
+                ],
+            )
+        res = validate_xml_bytes(extracted, file_label=label, profile=profile)
+        res["syntax"] = f"ZUGFeRD/Factur-X PDF ({res['syntax']})"
+        return res
+    return validate_xml_bytes(raw, file_label=label, profile=profile)
+
+
+def discover_files(patterns_raw: str) -> list[Path]:
+    seen: set[Path] = set()
+    out: list[Path] = []
+    tokens = [tok.strip() for tok in re.split(r"[\n,]+", patterns_raw) if tok.strip()]
+    for pattern in tokens:
+        matches = sorted(glob.glob(pattern, recursive=True))
+        for m in matches:
+            p = Path(m)
+            if p.is_file():
+                resolved = p.resolve()
+                if resolved not in seen:
+                    seen.add(resolved)
+                    out.append(p)
+    return out
+
+
+def build_sarif(file_results: list[dict[str, Any]]) -> dict[str, Any]:
+    rules_map: dict[str, dict[str, Any]] = {}
+    sarif_results: list[dict[str, Any]] = []
+    for res in file_results:
+        for f in res["findings"]:
+            rid = f["rule_id"]
+            if rid not in rules_map:
+                rules_map[rid] = {
+                    "id": rid,
+                    "shortDescription": {"text": f"{rid} ({f['bt']}): {f['title']}"},
+                    "help": {"text": f["remediation"]},
+                }
+            sarif_results.append(
+                {
+                    "ruleId": rid,
+                    "level": "error" if f["severity"] == "ERROR" else "warning",
+                    "message": {"text": f"{f['message']} Remediation: {f['remediation']}"},
+                    "locations": [
+                        {
+                            "physicalLocation": {
+                                "artifactLocation": {"uri": res["file"].replace("\\", "/")}
+                            }
+                        }
+                    ],
+                }
+            )
+    return {
+        "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+        "version": "2.1.0",
+        "runs": [
+            {
+                "tool": {
+                    "driver": {
+                        "name": "Liebreich XRechnung & EN 16931 Validator",
+                        "informationUri": VALIDATOR_URL,
+                        "version": "1.0.0",
+                        "rules": list(rules_map.values()),
+                    }
+                },
+                "results": sarif_results,
+            }
+        ],
+    }
+
+
+def _escape_gha(value: str) -> str:
+    return value.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+
+
+def emit_github_annotations(file_results: list[dict[str, Any]]) -> None:
+    for res in file_results:
+        file_uri = res["file"].replace("\\", "/")
+        for f in res["findings"]:
+            cmd = "error" if f["severity"] == "ERROR" else "warning"
+            title = _escape_gha(f"{f['rule_id']} ({f['bt']})")
+            msg = _escape_gha(f"{f['message']} Fix: {f['remediation']}")
+            print(f"::{cmd} file={file_uri},title={title}::{msg}")
+
+
+def render_step_summary(file_results: list[dict[str, Any]], total_errors: int, total_warnings: int) -> str:
+    status_badge = "PASS" if total_errors == 0 else "FAIL"
+    lines = [
+        f"## XRechnung & EN 16931 E-Invoice Gate — {status_badge}",
+        "",
+        f"- **Files checked:** `{len(file_results)}` (Zero-Egress local validation)",
+        f"- **Errors:** `{total_errors}` · **Warnings:** `{total_warnings}`",
+        "",
+        "| File | Syntax | Profile | Errors | Warnings | Status |",
+        "|---|---|---|---:|---:|---|",
+    ]
+    for res in file_results:
+        st = "PASS" if res["valid"] else "FAIL"
+        lines.append(
+            f"| `{res['file']}` | {res['syntax']} | `{res['profile']}` | {res['errorCount']} | {res['warningCount']} | **{st}** |"
+        )
+    if total_errors > 0:
+        lines.extend(
+            [
+                "",
+                "### Findings",
+                "",
+                "| File | Rule | BT | Finding | Fix |",
+                "|---|---|---|---|---|",
+            ]
+        )
+        for res in file_results:
+            for f in res["findings"]:
+                lines.append(
+                    f"| `{res['file']}` | `{f['rule_id']}` | `{f['bt']}` | {f['message']} | {f['remediation']} |"
+                )
+        lines.extend(
+            [
+                "",
+                "---",
+                "**Need visual XML/PDF inspection or a 48h root-cause fix before the `01.01.2027` German B2B E-Rechnung deadline?**",
+                f"- Free Zero-Egress Browser Validator: {VALIDATOR_URL}",
+                f"- 48h Sample Invoice Diagnosis & Fix Pack (**390 € Endpreis gemäß § 19 UStG** / **€390 final, § 19 UStG**): {FIX_PACK_URL}",
+            ]
+        )
+    return "\n".join(lines) + "\n"
+
+
+def _write_github_output(outputs: dict[str, str]) -> None:
+    out_path = os.environ.get("GITHUB_OUTPUT", "").strip()
+    if not out_path:
+        return
+    with Path(out_path).open("a", encoding="utf-8") as fh:
+        for k, v in outputs.items():
+            fh.write(f"{k}={v}\n")
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Zero-egress EN 16931 / XRechnung 3.0.2 / ZUGFeRD CI validator")
+    parser.add_argument("--files", default=os.environ.get("INPUT_FILES", "**/*.xml"))
+    parser.add_argument("--profile", default=os.environ.get("INPUT_PROFILE", "auto"), choices=["auto", "xrechnung-3.0", "en16931"])
+    parser.add_argument("--fail-on-error", default=os.environ.get("INPUT_FAIL_ON_ERROR", "true"))
+    parser.add_argument("--fail-on-warning", default=os.environ.get("INPUT_FAIL_ON_WARNING", "false"))
+    parser.add_argument("--sarif-path", default=os.environ.get("INPUT_SARIF_PATH", "xrechnung-en16931-report.sarif"))
+    parser.add_argument("--report-path", default=os.environ.get("INPUT_REPORT_PATH", "xrechnung-en16931-report.json"))
+    args = parser.parse_args(argv)
+
+    fail_on_error = str(args.fail_on_error).strip().lower() in ("1", "true", "yes")
+    fail_on_warning = str(args.fail_on_warning).strip().lower() in ("1", "true", "yes")
+
+    files = discover_files(args.files)
+    if not files:
+        print(f"::error::No invoice files matched pattern: {args.files}")
+        _write_github_output({"valid": "false", "files_checked": "0", "error_count": "1", "warning_count": "0", "report_path": "", "sarif_path": ""})
+        return 1 if fail_on_error else 0
+
+    file_results = [validate_file(p, profile=args.profile) for p in files]
+    total_errors = sum(r["errorCount"] for r in file_results)
+    total_warnings = sum(r["warningCount"] for r in file_results)
+    all_valid = total_errors == 0 and (not fail_on_warning or total_warnings == 0)
+
+    emit_github_annotations(file_results)
+
+    report_written = ""
+    if str(args.report_path).strip():
+        rp = Path(args.report_path)
+        rp.parent.mkdir(parents=True, exist_ok=True)
+        payload = {
+            "validator": "liebreich-xrechnung-en16931-action/1.0",
+            "profile": args.profile,
+            "zeroEgress": True,
+            "valid": all_valid,
+            "filesChecked": len(file_results),
+            "errorCount": total_errors,
+            "warningCount": total_warnings,
+            "results": file_results,
+        }
+        rp.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        report_written = str(rp)
+
+    sarif_written = ""
+    if str(args.sarif_path).strip():
+        sp = Path(args.sarif_path)
+        sp.parent.mkdir(parents=True, exist_ok=True)
+        sp.write_text(json.dumps(build_sarif(file_results), indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        sarif_written = str(sp)
+
+    summary_md = render_step_summary(file_results, total_errors, total_warnings)
+    summary_env = os.environ.get("GITHUB_STEP_SUMMARY", "").strip()
+    if summary_env:
+        with Path(summary_env).open("a", encoding="utf-8") as fh:
+            fh.write(summary_md)
+
+    _write_github_output(
+        {
+            "valid": "true" if all_valid else "false",
+            "files_checked": str(len(file_results)),
+            "error_count": str(total_errors),
+            "warning_count": str(total_warnings),
+            "report_path": report_written,
+            "sarif_path": sarif_written,
+        }
+    )
+
+    print(
+        f"XRechnung/EN16931 Gate: files={len(file_results)} errors={total_errors} warnings={total_warnings} status={'PASS' if all_valid else 'FAIL'}"
+    )
+    if (fail_on_error and total_errors > 0) or (fail_on_warning and total_warnings > 0):
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

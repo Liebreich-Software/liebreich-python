@@ -10,6 +10,7 @@ from .attestation import (
     verify_attestation_offline,
 )
 from .client import DEFAULT_BASE_URL, LiebreichClient
+from .xrechnung_local import validate_file as validate_erechnung_local, validate_xml_bytes as validate_erechnung_xml_local
 from .exceptions import (
     LiebreichAuthError,
     LiebreichError,
@@ -19,7 +20,7 @@ from .exceptions import (
     WalletTelemetry,
 )
 
-__version__ = "1.0.3"
+__version__ = "1.1.0"
 
 __all__ = [
     "AttestationVerification",
@@ -35,5 +36,7 @@ __all__ = [
     "agent_tools",
     "canonical_payload_bytes",
     "compute_payload_sha256",
+    "validate_erechnung_local",
+    "validate_erechnung_xml_local",
     "verify_attestation_offline",
 ]

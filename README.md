@@ -11,6 +11,27 @@ Replace brittle headless scrapers and manual multi-vendor compliance spreadsheet
 
 ---
 
+## Zero-Egress Offline XRechnung 3.0.2 / ZUGFeRD 2.3 Validator (`01.01.2027` Mandate)
+
+Validate German B2B & B2G e-invoices **100% locally offline** (zero network egress, GDPR/GoBD-safe):
+
+```bash
+pip install liebreich
+liebreich xrechnung-local ./invoice.xml
+liebreich --json xrechnung-local ./zugferd-invoice.pdf
+```
+
+```python
+from pathlib import Path
+from liebreich import validate_erechnung_local
+
+result = validate_erechnung_local(Path('invoice.xml'), profile='auto')
+print(result['valid'], result['errorCount'])
+```
+
+Rejected ERP export? [48h Sample Invoice Diagnosis & KoSIT Fix Pack — €390 final price (§ 19 UStG, no VAT charged)](https://liebreichsoftware.com/de/fixpaket-48h.html?paket=erechnung-fix-390#rechnungskauf-anfrage) · [Free Web Validator](https://liebreichsoftware.com/tools/de/xrechnung-zugferd-pruefen/).
+
+
 ## Install (Zero Mandatory Dependencies)
 
 ```bash

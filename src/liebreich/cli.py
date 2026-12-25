@@ -116,6 +116,14 @@ def build_parser() -> argparse.ArgumentParser:
     p_nis2.add_argument("domain", help="Supplier domain name")
     p_nis2.add_argument("--hint", default=None, help="Optional EU VAT ID or 20-char LEI hint")
 
+    p_xrl = sub.add_parser(
+        "xrechnung-local",
+        aliases=["xrechnung"],
+        help="100% ZERO-EGRESS offline XRechnung 3.0.2 / ZUGFeRD 2.3 / EN 16931 validator (0 network calls)",
+    )
+    p_xrl.add_argument("file", help="Path to local .xml or ZUGFeRD/Factur-X .pdf e-invoice")
+    p_xrl.add_argument("--profile", choices=("auto", "xrechnung-3.0", "en16931"), default="auto")
+
     p_er = sub.add_parser(
         "erechnung",
         aliases=["erechnung-check"],
@@ -153,6 +161,27 @@ def main(argv: Sequence[str] | None = None, *, client: LiebreichClient | None = 
     args = parser.parse_args(list(argv) if argv is not None else None)
     if not args.command:
         parser.print_help()
+        return 0
+
+    if args.command in ("xrechnung-local", "xrechnung"):
+        from . import xrechnung_local as xrl
+        fp = Path(args.file)
+        if not fp.is_file():
+            print(f"Error: file not found: {fp}", file=sys.stderr)
+            return 2
+        res = xrl.validate_file(fp, profile=args.profile)
+        res["zeroEgress"] = True
+        if args.as_json:
+            _print_json(res)
+        else:
+            status = "PASS" if res.get("valid") else "FAIL"
+            print(f"=== Zero-Egress EN 16931 / XRechnung Check: {fp} -> {status} ===")
+            print(f"  Syntax / Profile : {res.get('syntax')} | {res.get('profile')} | Errors: {res.get('errorCount')} | Warnings: {res.get('warningCount')}")
+            for fd in res.get("findings") or []:
+                print(f"  [{fd.get('severity')}] {fd.get('rule_id')} ({fd.get('bt')}): {fd.get('message')}")
+        if not res.get("valid"):
+            print(ERECHNUNG_FIX_HINT, file=sys.stderr)
+            return 1
         return 0
 
     if args.command == "tools-schema":
