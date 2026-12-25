@@ -96,6 +96,18 @@ class LiebreichRateLimitError(LiebreichError):
         )
         self.retry_after = retry_after
 
+    @property
+    def recommended_product(self) -> str:
+        hint = self.agent_upgrade or {}
+        return str(hint.get("recommendedProduct") or "agent-credits-19")
+
+    @property
+    def upgrade_url(self) -> str:
+        up = self.payload.get("_upgrade")
+        if isinstance(up, dict) and isinstance(up.get("credits_checkout_url"), str):
+            return up["credits_checkout_url"]
+        return "https://liebreichsoftware.com/pricing/?plan=agent-credits-19&src=python-sdk"
+
 
 class LiebreichAuthError(LiebreichError):
     """Raised on HTTP 401/403 when an API key or claim token is invalid or revoked."""

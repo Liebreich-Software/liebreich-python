@@ -127,3 +127,36 @@ def test_cli_erechnung_green_pass_has_no_hint(tmp_path: Path, capsys) -> None:
     assert rc == 0
     assert ERECHNUNG_FIX_HINT not in captured.out
     assert ERECHNUNG_FIX_HINT not in captured.err
+
+
+def test_cli_erechnung_check_alias_and_429_upgrade_hint(tmp_path: Path, capsys) -> None:
+    invoice = tmp_path / "invalid_alias.xml"
+    invoice.write_text("<Invoice><ID>INV-RED</ID></Invoice>", encoding="utf-8")
+
+    def _tr_ok(method, url, headers, body, timeout):
+        assert url.endswith("/api/v1/erechnung-check")
+        assert headers.get("X-API-Key") == "lb_live_alias_test"
+        return (200, {}, json.dumps({"validEn16931": False, "score": 0, "findings": [{"ruleId": "BR-DE-15"}]}).encode())
+
+    rc = main(["--json", "erechnung-check", str(invoice)], client=LiebreichClient(api_key="lb_live_alias_test", transport=_tr_ok))
+    cap = capsys.readouterr()
+    assert rc == 0
+    assert ERECHNUNG_FIX_HINT in cap.err
+
+    def _tr_429(method, url, headers, body, timeout):
+        return (
+            429,
+            {"Retry-After": "12"},
+            json.dumps(
+                {
+                    "error": {"code": "rate_limited", "message": "Public demo limit exceeded"},
+                    "_upgrade": {"credits_checkout_url": "https://liebreichsoftware.com/pricing/?plan=agent-credits-19&src=mcp"},
+                }
+            ).encode(),
+        )
+
+    rc_429 = main(["enrich", "stripe.com"], client=LiebreichClient(transport=_tr_429))
+    cap_429 = capsys.readouterr()
+    assert rc_429 == 4
+    assert "agent-credits-19" in cap_429.err
+    assert "LIEBREICH_API_KEY" in cap_429.err

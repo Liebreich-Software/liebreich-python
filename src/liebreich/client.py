@@ -21,7 +21,7 @@ from .exceptions import (
 )
 
 DEFAULT_BASE_URL = "https://liebreichsoftware.com"
-SDK_VERSION = "1.0.2"
+SDK_VERSION = "1.0.3"
 
 # Custom transport signature for testing or custom HTTP backends:
 # (method, url, headers, body_bytes, timeout) -> (status_code, response_headers_dict, body_bytes)
@@ -114,6 +114,7 @@ class LiebreichClient:
             headers["Content-Type"] = content_type
         if include_auth and self.api_key:
             headers["Authorization"] = f"Bearer {self.api_key}"
+            headers["X-API-Key"] = self.api_key
         return headers
 
     def _parse_int_header(self, headers: Mapping[str, str], name: str) -> int | None:
@@ -236,7 +237,7 @@ class LiebreichClient:
         return self._request_json("GET", "/api/v1/health", include_auth=False)
 
     def enrich_company(self, domain: str) -> dict[str, Any]:
-        """4-in-1 global B2B enrichment: tech stack (up to 75 fingerprints), GLEIF LEI/VAT, contacts & ATS hiring velocity."""
+        """4-in-1 global B2B enrichment: tech stack (89 web/DNS rules), GLEIF LEI/VAT, contacts & ATS hiring velocity."""
         return self._request_json("POST", "/api/v1/company-enrich", json_body={"domain": domain})
 
     def audit_website_360(self, url: str) -> dict[str, Any]:

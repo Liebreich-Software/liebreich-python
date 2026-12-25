@@ -10,7 +10,11 @@ from typing import Any, Sequence
 
 from . import __version__, agent_tools
 from .client import LiebreichClient
-from .exceptions import LiebreichError, LiebreichPaymentRequiredError
+from .exceptions import (
+    LiebreichError,
+    LiebreichPaymentRequiredError,
+    LiebreichRateLimitError,
+)
 
 ERECHNUNG_FIX_HINT = "Rejected e-invoice? €390 48h export fix (final, § 19 UStG) + KoSIT report -> https://liebreichsoftware.com/de/fixpaket-48h.html?paket=erechnung-fix-390#rechnungskauf-anfrage"
 
@@ -112,7 +116,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_nis2.add_argument("domain", help="Supplier domain name")
     p_nis2.add_argument("--hint", default=None, help="Optional EU VAT ID or 20-char LEI hint")
 
-    p_er = sub.add_parser("erechnung", help="Validate local XRechnung XML or ZUGFeRD PDF in RAM")
+    p_er = sub.add_parser(
+        "erechnung",
+        aliases=["erechnung-check"],
+        help="Validate local XRechnung XML or ZUGFeRD PDF in RAM (01.01.2027 EN 16931 check)",
+    )
     p_er.add_argument("file", help="Path to .xml or .pdf e-invoice file")
 
     p_ten = sub.add_parser("tenders", help="Query pan-EU TED v3 & German DÖE public procurement tenders")
@@ -178,7 +186,7 @@ def main(argv: Sequence[str] | None = None, *, client: LiebreichClient | None = 
             data = cli.triage_cve(args.target)
         elif cmd == "nis2":
             data = cli.audit_nis2_supplier(args.domain, vat_or_lei_hint=args.hint)
-        elif cmd == "erechnung":
+        elif cmd in ("erechnung", "erechnung-check"):
             fp = Path(args.file)
             if not fp.is_file():
                 print(f"Error: file not found: {fp}", file=sys.stderr)
@@ -205,8 +213,21 @@ def main(argv: Sequence[str] | None = None, *, client: LiebreichClient | None = 
             return 2
     except LiebreichPaymentRequiredError as exc:
         print(f"HTTP 402 Payment Required ({exc.code}): {exc.message}", file=sys.stderr)
-        print("Top up 500 Pro calls (€19 one-time, never expires): liebreich wallet agent-credits-19", file=sys.stderr)
+        print(
+            "Top up 500 Pro calls (€19 one-time, final § 19 UStG, never expires): "
+            "liebreich wallet agent-credits-19  |  https://liebreichsoftware.com/pricing/?plan=agent-credits-19",
+            file=sys.stderr,
+        )
         return 3
+    except LiebreichRateLimitError as exc:
+        print(f"HTTP 429 Rate Limit ({exc.code}): {exc.message}", file=sys.stderr)
+        print(
+            "Unlock 500 Pro calls at 120 req/min (€19 one-time, final § 19 UStG): "
+            f"liebreich wallet agent-credits-19  |  {exc.upgrade_url}\n"
+            'Then activate immediately: export LIEBREICH_API_KEY="lb_live_..."',
+            file=sys.stderr,
+        )
+        return 4
     except LiebreichError as exc:
         print(f"Error ({exc.code}): {exc.message}", file=sys.stderr)
         return 1
@@ -214,7 +235,7 @@ def main(argv: Sequence[str] | None = None, *, client: LiebreichClient | None = 
         print(f"Error: {exc}", file=sys.stderr)
         return 1
 
-    if args.command == "erechnung" and _erechnung_rejected(data):
+    if args.command in ("erechnung", "erechnung-check") and _erechnung_rejected(data):
         print(ERECHNUNG_FIX_HINT, file=sys.stderr)
 
     if args.as_json:

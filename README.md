@@ -1,4 +1,4 @@
-# `liebreich` — Official Python SDK & AI Agent Tools (`v1.0.1`)
+# `liebreich` — Official Python SDK & AI Agent Tools (`v1.0.3`)
 
 [![WCAG 2.2 AA · Liebreich](https://liebreichsoftware.com/api/v1/badge.svg?domain=liebreichsoftware.com&kind=bfsg)](https://liebreichsoftware.com/verify/?domain=liebreichsoftware.com)
 [![Cyber Hygiene · Liebreich](https://liebreichsoftware.com/api/v1/badge.svg?domain=liebreichsoftware.com&kind=cyber)](https://liebreichsoftware.com/verify/?domain=liebreichsoftware.com)
@@ -27,7 +27,14 @@ pip install "liebreich[crypto]"
 
 ## 1. Quick Start (`LiebreichClient`)
 
-Works immediately with **zero signup** on the public free tier (`8 req/min`), or pass a **`€19` Prepaid Wallet key** (`500` Pro calls = `€0.038/call`, `120 req/min`, never expires, zero subscription) via `LIEBREICH_API_KEY`:
+Works immediately with **zero signup** on the public free tier (`8 req/min`), or pass a **`€19` Prepaid Wallet key** (`500` Pro calls = `€0.038/call`, `120 req/min`, never expires, zero subscription, final price § 19 UStG) via `LIEBREICH_API_KEY`:
+
+```bash
+# Instant LIEBREICH_API_KEY Quickstart (zero forms)
+liebreich wallet agent-credits-19       # opens €19 Stripe link (or visit https://liebreichsoftware.com/pricing/?plan=agent-credits-19)
+liebreich claim cs_live_... clm_...     # prints live lb_live_... key
+export LIEBREICH_API_KEY="lb_live_..."  # sent automatically via X-API-Key & Authorization: Bearer
+```
 
 ```python
 from liebreich import LiebreichClient, LiebreichPaymentRequiredError
@@ -128,7 +135,7 @@ liebreich gdpr https://example.com
 liebreich nis2 deutsche-boerse.com --hint 529900G3SW56SHYNPR95
 liebreich vat IT00743110157
 liebreich cve CVE-2021-44228
-liebreich erechnung ./xrechnung-3.0.xml
+liebreich erechnung ./xrechnung-3.0.xml        # alias: liebreich erechnung-check ./xrechnung-3.0.xml
 liebreich tenders --country DE --q cyber
 liebreich wallet agent-credits-19
 liebreich tools-schema --format openai
