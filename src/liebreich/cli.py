@@ -12,7 +12,7 @@ from . import __version__, agent_tools
 from .client import LiebreichClient
 from .exceptions import LiebreichError, LiebreichPaymentRequiredError
 
-ERECHNUNG_FIX_HINT = "Rejected e-invoice? €249 fixed mapping fix + before/after test fixture -> https://liebreichsoftware.com/de/fixpaket-48h.html?paket=custom-enterprise#rechnungskauf-anfrage"
+ERECHNUNG_FIX_HINT = "Rejected e-invoice? €390 48h export fix (final, § 19 UStG) + KoSIT report -> https://liebreichsoftware.com/de/fixpaket-48h.html?paket=erechnung-fix-390#rechnungskauf-anfrage"
 
 
 def _erechnung_rejected(data: dict[str, Any]) -> bool:
