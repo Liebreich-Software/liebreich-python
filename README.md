@@ -165,6 +165,9 @@ liebreich tools-schema --format openai
 - **Public Ed25519 JWKS:** <https://liebreichsoftware.com/.well-known/jwks.json>
 - **Interactive Verifier:** <https://liebreichsoftware.com/verify/>
 - **Pricing (€19 Prepaid Wallet / €49/mo API Pro):** <https://liebreichsoftware.com/pricing/>
+- **19 Zero-Egress Atlassian Forge Apps (Free 1–10 users):** [DORA Resilience Copilot (EU DORA & NIS2)](https://marketplace.atlassian.com/apps/1070319970/dora-resilience-copilot-eu-dora-nis2-ict-risk-engine) · [AIActVault (EU AI Act)](https://marketplace.atlassian.com/apps/3301040444/aiactvault-eu-ai-act-register-art-27-fria-evidence) · [ZeroLeak DLP (Jira)](https://marketplace.atlassian.com/apps/462330006/zeroleak-dlp-gdpr-iso-27001-secret-scanner-for-jira) · [All 19 Forge Apps](https://liebreichsoftware.com/apps/)
+- **4 Offline JetBrains Marketplace IDE Plugins:** [XRechnung 3.0 & ZUGFeRD Validator Lite (FREE)](https://plugins.jetbrains.com/plugin/37588-xrechnung-3-0-zugferd-validator-lite) · [XRechnung Pro](https://plugins.jetbrains.com/plugin/37131-xrechnung-3-0-zugferd-en-16931-live-validator) · [BFSG & WCAG 2.2 AA Live Guard](https://plugins.jetbrains.com/plugin/37130-bfsg-wcag-2-2-aa-live-guard) · [ZeroLeak Secret Guard](https://plugins.jetbrains.com/plugin/37129-zeroleak-secret-pii-guard)
+- **German `01.01.2027` E-Invoice Export Rescue:** [Offline Browser Validator](https://liebreichsoftware.com/tools/de/xrechnung-zugferd-validator/) · [RAM Validator](https://liebreichsoftware.com/tools/de/xrechnung-zugferd-pruefen/) · [48h Sample Fix + KoSIT Report (€390 final, § 19 UStG)](https://liebreichsoftware.com/de/fixpaket-48h.html?paket=erechnung-fix-390#rechnungskauf-anfrage)
 
 ## License
 
