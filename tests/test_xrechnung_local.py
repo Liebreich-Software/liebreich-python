@@ -54,7 +54,7 @@ VALID_UBL = b"""<?xml version="1.0" encoding="UTF-8"?>
 
 
 def test_version_and_valid_ubl_local(tmp_path: Path) -> None:
-    assert liebreich.__version__ == "1.1.4"
+    assert liebreich.__version__ == "1.1.5"
     p = tmp_path / "valid.xml"
     p.write_bytes(VALID_UBL)
     res = validate_erechnung_local(p, profile="xrechnung-3.0")
