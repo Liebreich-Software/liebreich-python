@@ -50,23 +50,28 @@ pip install "liebreich[crypto]"
 
 ## 1. Quick Start (`LiebreichClient`)
 
-Works immediately with **zero signup** on the public free tier (`8 req/min`), or pass a **`€19` Prepaid Wallet key** (`500` Pro calls = `€0.038/call`, `120 req/min`, never expires, zero subscription, final price § 19 UStG) via `LIEBREICH_API_KEY`:
+Works immediately with **zero signup and zero API key** on the public free tier (`8 req/min`). If you hit `HTTP 429`, read the `Retry-After` response header first and wait before retrying — do **not** export placeholder keys or assume a purchase fixes temporary worker capacity.
+
+Optional prepaid upgrade (`€19` one-time = `500` Pro calls = `€0.038/call`, `120 req/min`, never expires, zero subscription, final price § 19 UStG):
 
 ```bash
-# Instant LIEBREICH_API_KEY Quickstart (zero forms)
-liebreich wallet agent-credits-19       # opens €19 Stripe link (or visit https://liebreichsoftware.com/pricing/?plan=agent-credits-19)
-liebreich claim cs_live_... clm_...     # prints live lb_live_... key
-export LIEBREICH_API_KEY="lb_live_..."  # sent automatically via X-API-Key & Authorization: Bearer
+# Voluntary checkout — prints the real approvalUrl plus the returned sessionId & claimToken
+liebreich wallet agent-credits-19
+# After completing checkout approval, claim using the exact values returned by that same checkout:
+# liebreich claim <sessionId> <claimToken>
 ```
 
 ```python
-from liebreich import LiebreichClient, LiebreichPaymentRequiredError
+from liebreich import LiebreichClient, LiebreichRateLimitError
 
-client = LiebreichClient()  # or LiebreichClient(api_key="lb_live_...")
+client = LiebreichClient()  # starts free with no API key required
 
 # 1. Global B2B Company, Tech-Stack (up to 75 fingerprints), GLEIF LEI/VAT & Live ATS Hiring Enrichment
-company = client.enrich_company("stripe.com")
-print(company["companyProfile"]["name"], company["hiring"]["hiringVelocityBand"])
+try:
+    company = client.enrich_company("stripe.com")
+    print(company["companyProfile"]["name"], company["hiring"]["hiringVelocityBand"])
+except LiebreichRateLimitError as exc:
+    print(f"Rate limited — wait Retry-After={exc.retry_after}s before retrying")
 
 # 2. 4-Pillar 360° EU Website Legal & Security Audit (GDPR + WCAG/BFSG + Imprint + Cyber)
 audit = client.audit_website_360("https://liebreichsoftware.com")
@@ -131,18 +136,22 @@ cr_tools = agent_tools.crewai_tools(client)     # returns BaseTool if crewai is 
 ```python
 from liebreich import LiebreichClient, LiebreichPaymentRequiredError
 
-client = LiebreichClient(api_key="lb_live_existing_key")
+client = LiebreichClient()  # free tier needs no API key
 
 try:
     dossier = client.audit_nis2_supplier("deutsche-boerse.com")
 except LiebreichPaymentRequiredError:
-    # Step 1: Mint 1-tap Stripe approval link (€19 = 500 Pro calls, never expires)
+    # Step 1: Voluntary checkout creates a real approvalUrl + sessionId + claimToken
     checkout = client.start_agent_checkout(product_id="agent-credits-19")
     print("Approve payment here:", checkout["approvalUrl"])
 
-    # Step 2: After human 1-tap approval, claim live key directly into client memory
+    # Step 2: After payment approval, call claim with the EXACT values from this same checkout
     claimed = client.claim_agent_purchase(checkout["sessionId"], checkout["claimToken"])
-    # `client.api_key` is automatically updated when `apiKey` is returned!
+    if claimed.get("status") == "awaiting_payment" or not claimed.get("apiKey"):
+        print("Payment still pending — retry claim_agent_purchase later.")
+    else:
+        # `client.api_key` is activated in memory only once a real `apiKey` is returned.
+        print("Purchase active; ready for authenticated calls.")
 ```
 
 ---
@@ -183,7 +192,7 @@ liebreich tools-schema --format openai
 | `list_tenders(...)` | `GET /api/v1/tenders` | — | Filterable pan-EU TED v3 & German DÖE public procurement feed |
 | `verify_attestation(doc)` | `POST /api/v1/verify-attestation` | — | Online or offline (`/.well-known/jwks.json`) Ed25519 proof verifier |
 | `start_agent_checkout(...)` | `POST /api/v1/agent/checkout` | — | Headless 1-tap Stripe checkout (€19 / 500 Pro calls) |
-| `claim_agent_purchase(...)` | `POST /api/v1/agent/claim` | — | Exchange paid session + claim token for live `lb_live_...` key |
+| `claim_agent_purchase(...)` | `POST /api/v1/agent/claim` | — | Exchange paid session + claim token for active API key in memory (`awaiting_payment` stays pending) |
 
 ---
 

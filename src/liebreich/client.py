@@ -381,8 +381,14 @@ class LiebreichClient:
             "/api/v1/agent/claim",
             json_body={"session_id": session_id, "claim_token": claim_token},
         )
+        status = str(result.get("status") or "").strip().lower()
         new_key = result.get("apiKey")
-        if auto_set_api_key and isinstance(new_key, str) and new_key.strip():
+        if (
+            auto_set_api_key
+            and status != "awaiting_payment"
+            and isinstance(new_key, str)
+            and new_key.strip()
+        ):
             self.api_key = new_key.strip()
         return result
 

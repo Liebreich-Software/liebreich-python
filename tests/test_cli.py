@@ -158,5 +158,99 @@ def test_cli_erechnung_check_alias_and_429_upgrade_hint(tmp_path: Path, capsys) 
     rc_429 = main(["enrich", "stripe.com"], client=LiebreichClient(transport=_tr_429))
     cap_429 = capsys.readouterr()
     assert rc_429 == 4
-    assert "agent-credits-19" in cap_429.err
-    assert "LIEBREICH_API_KEY" in cap_429.err
+    first_line = cap_429.err.splitlines()[0]
+    assert "Retry-After: 12s" in first_line
+    assert "export LIEBREICH_API_KEY" not in cap_429.err
+    assert "lb_live_" not in cap_429.err
+    assert "approvalUrl" in cap_429.err
+    assert "claim_agent_purchase(session_id, claim_token)" in cap_429.err
+
+
+def test_cli_no_key_default_and_429_without_retry_after(monkeypatch, capsys) -> None:
+    monkeypatch.delenv("LIEBREICH_API_KEY", raising=False)
+    seen_headers: list[dict[str, str]] = []
+
+    def _tr_ok(method, url, headers, body, timeout):
+        seen_headers.append(dict(headers))
+        return (200, {}, json.dumps({"tool": "company-enrich", "domain": "example.com"}).encode())
+
+    client = LiebreichClient(transport=_tr_ok)
+    assert client.api_key == ""
+    rc = main(["--json", "enrich", "example.com"], client=client)
+    assert rc == 0
+    assert "Authorization" not in seen_headers[0]
+    assert "X-API-Key" not in seen_headers[0]
+    capsys.readouterr()
+
+    def _tr_429_no_header(method, url, headers, body, timeout):
+        return (
+            429,
+            {},
+            json.dumps({"error": {"code": "busy", "message": "Workers busy"}}).encode(),
+        )
+
+    rc_429 = main(["audit", "https://example.com"], client=LiebreichClient(transport=_tr_429_no_header))
+    err = capsys.readouterr().err
+    assert rc_429 == 4
+    assert err.splitlines()[0].startswith("Retry-After:")
+    assert "export LIEBREICH_API_KEY" not in err
+    assert "lb_live_" not in err
+
+
+def test_cli_wallet_and_claim_awaiting_payment_vs_active(capsys) -> None:
+    def _tr_checkout(method, url, headers, body, timeout):
+        return (
+            200,
+            {},
+            json.dumps(
+                {
+                    "productId": "agent-credits-19",
+                    "productName": "Prepaid Wallet",
+                    "amountEur": 19,
+                    "approvalUrl": "https://checkout.stripe.com/c/pay/real_session_abc",
+                    "sessionId": "cs_test_exact_123",
+                    "claimToken": "clm_exact_456",
+                }
+            ).encode(),
+        )
+
+    rc_wal = main(["wallet", "agent-credits-19"], client=LiebreichClient(transport=_tr_checkout))
+    wal_out = capsys.readouterr().out
+    assert rc_wal == 0
+    assert "https://checkout.stripe.com/c/pay/real_session_abc" in wal_out
+    assert "liebreich claim cs_test_exact_123 clm_exact_456" in wal_out
+    assert "export LIEBREICH_API_KEY" not in wal_out
+    assert "lb_live_" not in wal_out
+
+    def _tr_pending(method, url, headers, body, timeout):
+        return (200, {}, json.dumps({"status": "awaiting_payment"}).encode())
+
+    c_pending = LiebreichClient(transport=_tr_pending)
+    rc_pending = main(["claim", "cs_test_exact_123", "clm_exact_456"], client=c_pending)
+    pend_out = capsys.readouterr().out
+    assert rc_pending == 0
+    assert "awaiting_payment" in pend_out
+    assert "ACTIVE" not in pend_out
+    assert c_pending.api_key == ""
+
+    def _tr_active(method, url, headers, body, timeout):
+        return (200, {}, json.dumps({"status": "active", "apiKey": "lb_live_secret_do_not_print"}).encode())
+
+    c_active = LiebreichClient(transport=_tr_active)
+    rc_act = main(["claim", "cs_test_exact_123", "clm_exact_456"], client=c_active)
+    act_out = capsys.readouterr().out
+    assert rc_act == 0
+    assert "ACTIVE" in act_out
+    assert c_active.api_key == "lb_live_secret_do_not_print"
+    assert "lb_live_secret_do_not_print" not in act_out
+    assert "export LIEBREICH_API_KEY" not in act_out
+
+
+def test_readme_has_no_dummy_key_exports() -> None:
+    readme = (Path(__file__).resolve().parent.parent / "README.md").read_text(encoding="utf-8")
+    assert 'export LIEBREICH_API_KEY="lb_live_' not in readme
+    assert "cs_live_..." not in readme
+    assert "clm_..." not in readme
+    assert "lb_live_existing_key" not in readme
+    assert "awaiting_payment" in readme
+    assert "Retry-After" in readme

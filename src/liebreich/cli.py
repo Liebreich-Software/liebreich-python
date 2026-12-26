@@ -81,10 +81,29 @@ def _print_summary(cmd: str, data: dict[str, Any], credits_remaining: int | None
     elif cmd == "wallet":
         print(f"=== Liebreich Headless Agent Checkout ({data.get('productId')}) ===")
         print(f"  Product      : {data.get('productName')} (€{data.get('amountEur')})")
-        print(f"  Approval URL : {data.get('approvalUrl')}")
-        print(f"  Session ID   : {data.get('sessionId')}")
-        print(f"  Claim Token  : {data.get('claimToken')}")
-        print(f"\n  After 1-tap approval, claim your live key:\n    liebreich claim {data.get('sessionId')} {data.get('claimToken')}")
+        approval_url = data.get("approvalUrl")
+        if approval_url:
+            print(f"  Approval URL : {approval_url}")
+        session_id = data.get("sessionId")
+        claim_token = data.get("claimToken")
+        if session_id and claim_token:
+            print(f"  Session ID   : {session_id}")
+            print(f"  Claim Token  : {claim_token}")
+            print(
+                "\n  After payment approval, call claim using the exact values returned above:\n"
+                f"    liebreich claim {session_id} {claim_token}\n"
+                "  (Python SDK: client.claim_agent_purchase(checkout['sessionId'], checkout['claimToken']))"
+            )
+    elif cmd == "claim":
+        status = str(data.get("status") or "").strip().lower()
+        has_api_key = isinstance(data.get("apiKey"), str) and bool(data["apiKey"].strip())
+        if status == "awaiting_payment" or not has_api_key:
+            print(f"=== Liebreich Purchase Claim: {status or 'awaiting_payment'} ===")
+            print("  Payment is still pending — no API key is active yet.")
+            print("  After completing checkout approval, retry claim_agent_purchase(session_id, claim_token) with the same checkout values.")
+        else:
+            print("=== Liebreich Purchase Claim: ACTIVE ===")
+            print("  API key issued and active for this purchase (value not printed in text mode; use client.claim_agent_purchase(..., auto_set_api_key=True) or capture --json securely).")
     else:
         _print_json(data)
 
@@ -151,7 +170,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_wal.add_argument("product_id", nargs="?", default="agent-credits-19")
     p_wal.add_argument("--target", default="")
 
-    p_clm = sub.add_parser("claim", help="Claim live lb_live_... API key after 1-tap payment")
+    p_clm = sub.add_parser("claim", help="Claim API key after payment approval using the checkout session_id and claim_token")
     p_clm.add_argument("session_id")
     p_clm.add_argument("claim_token")
 
@@ -256,11 +275,19 @@ def main(argv: Sequence[str] | None = None, *, client: LiebreichClient | None = 
         )
         return 3
     except LiebreichRateLimitError as exc:
+        retry_line = (
+            f"Retry-After: {exc.retry_after}s"
+            if exc.retry_after is not None
+            else "Retry-After: wait briefly before retrying (header not provided)"
+        )
+        print(retry_line, file=sys.stderr)
         print(f"HTTP 429 Rate Limit ({exc.code}): {exc.message}", file=sys.stderr)
         print(
-            "Unlock 500 Pro calls at 120 req/min (€19 one-time, final § 19 UStG): "
-            f"liebreich wallet agent-credits-19  |  {exc.upgrade_url}\n"
-            'Then activate immediately: export LIEBREICH_API_KEY="lb_live_..."',
+            "Free public checks require no API key — wait for Retry-After before retrying. "
+            "Note: purchasing credits does not fix temporary worker capacity limits.\n"
+            "Optional voluntary upgrade (500 Pro calls at 120 req/min, €19 one-time, final § 19 UStG): "
+            f"run 'liebreich wallet agent-credits-19' (or visit {exc.upgrade_url}) to get a real approvalUrl, "
+            "then call 'claim_agent_purchase(session_id, claim_token)' with the exact sessionId and claimToken returned by that checkout.",
             file=sys.stderr,
         )
         return 4

@@ -126,3 +126,38 @@ def test_cheater_red_contextual_rule_doc_urls() -> None:
     assert resolve_rule_doc_url("PFLICHT-2027") == "https://liebreichsoftware.com/tools/de/xrechnung-fehler/pflicht-2027-800000-euro-check/"
     assert resolve_rule_doc_url("BR-DE-17") == "https://liebreichsoftware.com/tools/de/xrechnung-fehler/"
     assert resolve_rule_doc_url("BR-DE-15") != resolve_rule_doc_url("BR-DE-1")
+    assert resolve_rule_doc_url("BR-S-08") == "https://liebreichsoftware.com/tools/de/xrechnung-fehler/br-s-08/"
+    assert resolve_rule_doc_url("BR-CO-17") == "https://liebreichsoftware.com/tools/de/xrechnung-fehler/br-co-17/"
+
+
+def test_br_co_10_and_br_s_08_exact_parity() -> None:
+    br_co_10_fail = (
+        VALID_UBL
+        .replace(b"<cbc:LineExtensionAmount currencyID=\"EUR\">100.00</cbc:LineExtensionAmount>", b"<cbc:LineExtensionAmount currencyID=\"EUR\">100.01</cbc:LineExtensionAmount>", 1)
+        .replace(b"<cbc:TaxExclusiveAmount currencyID=\"EUR\">100.00</cbc:TaxExclusiveAmount>", b"<cbc:TaxExclusiveAmount currencyID=\"EUR\">100.01</cbc:TaxExclusiveAmount>")
+        .replace(b"<cbc:TaxableAmount currencyID=\"EUR\">100.00</cbc:TaxableAmount>", b"<cbc:TaxableAmount currencyID=\"EUR\">100.01</cbc:TaxableAmount>")
+        .replace(b"<cbc:TaxInclusiveAmount currencyID=\"EUR\">119.00</cbc:TaxInclusiveAmount>", b"<cbc:TaxInclusiveAmount currencyID=\"EUR\">119.01</cbc:TaxInclusiveAmount>")
+        .replace(b"<cbc:PayableAmount currencyID=\"EUR\">119.00</cbc:PayableAmount>", b"<cbc:PayableAmount currencyID=\"EUR\">119.01</cbc:PayableAmount>")
+    )
+    res_co10 = validate_erechnung_xml_local(br_co_10_fail)
+    ids_co10 = {f["rule_id"] for f in res_co10["findings"]}
+    assert "BR-CO-10" in ids_co10
+    assert "BR-S-08" in ids_co10
+
+    br_s08_fail = (
+        VALID_UBL
+        .replace(
+            b"<cac:TaxTotal>",
+            b"<cac:AllowanceCharge><cbc:ChargeIndicator>false</cbc:ChargeIndicator><cbc:Amount currencyID=\"EUR\">5.00</cbc:Amount><cac:TaxCategory><cbc:ID>S</cbc:ID><cbc:Percent>19</cbc:Percent><cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme></cac:TaxCategory></cac:AllowanceCharge><cac:TaxTotal>",
+        )
+        .replace(b"<cbc:TaxExclusiveAmount currencyID=\"EUR\">100.00</cbc:TaxExclusiveAmount>", b"<cbc:TaxExclusiveAmount currencyID=\"EUR\">95.00</cbc:TaxExclusiveAmount>")
+        .replace(b"<cbc:TaxInclusiveAmount currencyID=\"EUR\">119.00</cbc:TaxInclusiveAmount>", b"<cbc:TaxInclusiveAmount currencyID=\"EUR\">113.05</cbc:TaxInclusiveAmount>")
+        .replace(b"<cbc:PayableAmount currencyID=\"EUR\">119.00</cbc:PayableAmount>", b"<cbc:PayableAmount currencyID=\"EUR\">113.05</cbc:PayableAmount>")
+        .replace(b"<cbc:TaxAmount currencyID=\"EUR\">19.00</cbc:TaxAmount>", b"<cbc:TaxAmount currencyID=\"EUR\">18.05</cbc:TaxAmount>")
+        .replace(b"<cbc:LineExtensionAmount currencyID=\"EUR\">100.00</cbc:LineExtensionAmount>\n    <cbc:TaxExclusiveAmount", b"<cbc:LineExtensionAmount currencyID=\"EUR\">100.00</cbc:LineExtensionAmount>\n    <cbc:AllowanceTotalAmount currencyID=\"EUR\">5.00</cbc:AllowanceTotalAmount>\n    <cbc:TaxExclusiveAmount")
+    )
+    res_s08 = validate_erechnung_xml_local(br_s08_fail)
+    ids_s08 = {f["rule_id"] for f in res_s08["findings"]}
+    assert "BR-S-08" in ids_s08
+    assert "BR-CO-17" in ids_s08
+    assert "BR-S-09" in ids_s08
