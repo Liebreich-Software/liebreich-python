@@ -1,4 +1,4 @@
-# `liebreich` — Official Python SDK & AI Agent Tools (`v1.1.7`)
+# `liebreich` — Official Python SDK & AI Agent Tools (`v1.1.8`)
 
 [![WCAG 2.2 AA · Liebreich](https://liebreichsoftware.com/api/v1/badge.svg?domain=liebreichsoftware.com&kind=bfsg)](https://liebreichsoftware.com/verify/?domain=liebreichsoftware.com)
 [![Cyber Hygiene · Liebreich](https://liebreichsoftware.com/api/v1/badge.svg?domain=liebreichsoftware.com&kind=cyber)](https://liebreichsoftware.com/verify/?domain=liebreichsoftware.com)
