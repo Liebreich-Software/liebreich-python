@@ -18,7 +18,7 @@ from .exceptions import (
 
 ERECHNUNG_FIX_HINT = (
     "Rejected e-invoice before 01.01.2027? KoSIT Validator Report (XRechnung 3.0.2, €19 final § 19 UStG): "
-    "https://liebreichsoftware.com/tools/de/xrechnung-zugferd-pruefen/#kosit-pro-panel | "
+    "https://liebreichsoftware.com/tools/de/xrechnung-zugferd-pruefen/#kosit-bridge-title | "
     "48h Export Fix (€390 final, § 19 UStG): https://liebreichsoftware.com/de/e-rechnung-48h-fix/ | "
     "Error Guide: https://liebreichsoftware.com/tools/de/xrechnung-fehler/"
 )

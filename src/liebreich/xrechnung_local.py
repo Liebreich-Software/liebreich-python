@@ -34,7 +34,8 @@ DTD_OR_ENTITY_RE = re.compile(rb"<!\s*(?:DOCTYPE|ENTITY)\b", re.IGNORECASE)
 CENT = Decimal("0.01")
 
 VALIDATOR_URL = "https://liebreichsoftware.com/tools/de/xrechnung-zugferd-pruefen/"
-KOSIT_REPORT_URL = "https://liebreichsoftware.com/tools/de/xrechnung-zugferd-pruefen/#kosit-pro-panel"
+KOSIT_REPORT_URL = "https://liebreichsoftware.com/tools/de/xrechnung-zugferd-pruefen/#kosit-bridge-title"
+DIAGNOSE_URL = "https://liebreichsoftware.com/tools/de/xrechnung-zugferd-pruefen/#diagnose-ohne-rechnung"
 RULE_DOCS_URL = "https://liebreichsoftware.com/tools/de/xrechnung-fehler/"
 FIX_PACK_URL = "https://liebreichsoftware.com/de/e-rechnung-48h-fix/"
 

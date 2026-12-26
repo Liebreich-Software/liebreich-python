@@ -78,9 +78,10 @@ def test_cheater_red_broken_and_xxe_and_zugferd_pdf(tmp_path: Path, capsys: pyte
     by_id = {f["rule_id"]: f for f in parsed["findings"]}
     assert by_id["BR-DE-15-CHECKSUM"]["doc_url"] == "https://liebreichsoftware.com/tools/de/xrechnung-fehler/br-de-15-leitweg-id/"
     assert by_id["BR-CO-15"]["doc_url"] == "https://liebreichsoftware.com/tools/de/xrechnung-fehler/br-co-15/"
-    assert parsed["kositReportUrl"] == "https://liebreichsoftware.com/tools/de/xrechnung-zugferd-pruefen/#kosit-pro-panel"
+    assert parsed["kositReportUrl"] == "https://liebreichsoftware.com/tools/de/xrechnung-zugferd-pruefen/#kosit-bridge-title"
     assert parsed["fixPackUrl"] == "https://liebreichsoftware.com/de/e-rechnung-48h-fix/"
-    assert "xrechnung-zugferd-pruefen/#kosit-pro-panel" in out.err
+    assert "xrechnung-zugferd-pruefen/#kosit-bridge-title" in out.err
+    assert "#kosit-pro-panel" not in out.err
     assert "/de/e-rechnung-48h-fix/" in out.err
     assert "§ 19 UStG" in out.err
     assert "offizieller kosit" not in out.err.lower()
