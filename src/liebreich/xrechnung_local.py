@@ -1141,18 +1141,27 @@ def render_step_summary(file_results: list[dict[str, Any]], total_errors: int, t
                 "|---|---|---|---|---|",
             ]
         )
+        first_err_code = ""
         for res in file_results:
             for f in res["findings"]:
                 doc_url = f.get("doc_url") or resolve_rule_doc_url(f["rule_id"], f"{f.get('bt', '')} {f.get('title', '')}")
+                if not first_err_code and f.get("severity") == "ERROR" and f.get("rule_id"):
+                    first_err_code = str(f["rule_id"]).strip()
                 lines.append(
                     f"| `{res['file']}` | [`{f['rule_id']}`]({doc_url}) | `{f['bt']}` | {f['message']} | {f['remediation']} |"
                 )
+        if first_err_code:
+            from urllib.parse import quote
+            diag_url = f"{VALIDATOR_URL}?code={quote(first_err_code, safe='')}#diagnose-ohne-rechnung"
+        else:
+            diag_url = DIAGNOSE_URL
         lines.extend(
             [
                 "",
                 "---",
                 "**Need visual XML/PDF inspection or a 48h root-cause fix before the `01.01.2027` German B2B E-Rechnung deadline?**",
                 f"- Free Zero-Egress Browser Validator & KoSIT Validator Report (XRechnung 3.0.2, **19 € Endpreis gemäß § 19 UStG**): {KOSIT_REPORT_URL}",
+                f"- 19 € Single-Error Diagnosis without invoice upload (**19 € Endpreis gemäß § 19 UStG**): {diag_url}",
                 f"- 48h Sample Invoice Diagnosis & Fix Pack (**390 € Endpreis gemäß § 19 UStG** / **€390 final, § 19 UStG**): {FIX_PACK_URL}",
                 f"- Error Code Guide (BR-DE-15, BR-CO-10, BR-DE-1, BR-DE-2, ZUGFeRD PDF/A-3): {RULE_DOCS_URL}",
             ]
