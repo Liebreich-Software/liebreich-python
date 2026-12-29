@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 from typing import Any
 
@@ -200,3 +201,101 @@ def test_error_mapping_429_401_400_500() -> None:
     with pytest.raises(LiebreichError) as e502:
         client.triage_cve("CVE-2021-44228")
     assert e502.value.status_code == 502
+
+
+def test_cra_enisa_check_payload_header_and_client_guards() -> None:
+    routes = {
+        ("POST", "/api/v1/cra-enisa-check"): (
+            200,
+            {"X-Liebreich-Credits-Remaining": "488"},
+            {
+                "tool": "cra-enisa-check",
+                "schema": "liebreich-cra-enisa-report/v2",
+                "craScore": 100,
+                "grade": "A+",
+                "complianceStatus": "CLEAR",
+                "enisaSrpSubmissionApiAvailable": False,
+                "proof": {"alg": "Ed25519", "kid": "test"},
+            },
+        ),
+    }
+    tr = RecorderTransport(routes)
+    client = LiebreichClient(api_key="lb_live_testkey", transport=tr)
+
+    res = client.cra_enisa_check(
+        ["cve-2024-3094", "CVE-2021-44228", "CVE-2024-3094"],
+        product_name="billing-service",
+        component_count=42,
+        redacted_private_count=3,
+        has_formal_sbom=True,
+        has_pinned_lockfile=True,
+        has_cvd_policy=True,
+        has_support_period_declared=True,
+        has_update_signing=True,
+        generate_srp_draft=True,
+        repo_hash="0123456789abcdef",
+    )
+    assert res["schema"] == "liebreich-cra-enisa-report/v2"
+    assert client.credits_remaining == 488
+    call = tr.calls[-1]
+    assert call["headers"]["X-Liebreich-Repo-Hash"] == "0123456789abcdef"
+    assert call["headers"]["Content-Type"] == "application/json"
+    body = json.loads(call["body"])
+    assert body["matchedCves"] == ["CVE-2021-44228", "CVE-2024-3094"]
+    assert body["componentCount"] == 42
+    assert body["redactedPrivateCount"] == 3
+    assert body["hasFormalSbom"] is True
+    assert body["hasSupportPeriodDeclared"] is True
+    assert body["generateSrpDraft"] is True
+    assert body["productName"] == "billing-service"
+    assert "repoHash" not in body
+
+    calls_before = len(tr.calls)
+
+    # Strict < 32 KiB client-side pre-check prevents blind HTTP 413s
+    with pytest.raises(LiebreichValidationError) as oversized:
+        client.cra_enisa_check(["CVE-2024-0001"], product_name="x" * (32 * 1024))
+    assert oversized.value.status_code == 413
+    assert oversized.value.code == "payload_too_large"
+
+    # Invalid repo_hash rejected client-side
+    with pytest.raises(LiebreichValidationError) as bad_hash:
+        client.cra_enisa_check([], repo_hash="not-hex!")
+    assert bad_hash.value.code == "invalid_repo_hash"
+
+    # Invalid CVE string and single-string input rejected client-side
+    with pytest.raises(LiebreichValidationError):
+        client.cra_enisa_check(["NOT-A-CVE"])
+    with pytest.raises(LiebreichValidationError):
+        client.cra_enisa_check("CVE-2021-44228")
+
+    # > 250 CVEs rejected client-side
+    with pytest.raises(LiebreichValidationError):
+        client.cra_enisa_check([f"CVE-2024-{1000 + i}" for i in range(251)])
+
+    assert len(tr.calls) == calls_before
+
+
+@pytest.mark.skipif(
+    os.environ.get("LIEBREICH_RUN_LIVE_TESTS") != "1",
+    reason="Opt-in live API test; set LIEBREICH_RUN_LIVE_TESTS=1 to run.",
+)
+def test_live_cra_enisa_check_and_attestation() -> None:
+    client = LiebreichClient()
+    res = client.cra_enisa_check(
+        [],
+        product_name="liebreich-python-smoke",
+        has_formal_sbom=True,
+        has_pinned_lockfile=True,
+        has_cvd_policy=True,
+        has_support_period_declared=True,
+        has_update_signing=True,
+        repo_hash="0123456789abcdef",
+    )
+    assert res["tool"] == "cra-enisa-check"
+    assert res["schema"] == "liebreich-cra-enisa-report/v2"
+    assert res["enisaSrpSubmissionApiAvailable"] is False
+    assert isinstance(res.get("proof"), dict)
+    assert res["proof"]["alg"] == "Ed25519"
+    verified = client.verify_attestation(res)
+    assert verified["valid"] is True

@@ -1,4 +1,4 @@
-# `liebreich` — Official Python SDK & AI Agent Tools (`v1.1.9`)
+# `liebreich` — Official Python SDK & AI Agent Tools (`v1.2.0`)
 
 [![WCAG 2.2 AA · Liebreich](https://liebreichsoftware.com/api/v1/badge.svg?domain=liebreichsoftware.com&kind=bfsg)](https://liebreichsoftware.com/verify/?domain=liebreichsoftware.com)
 [![Cyber Hygiene · Liebreich](https://liebreichsoftware.com/api/v1/badge.svg?domain=liebreichsoftware.com&kind=cyber)](https://liebreichsoftware.com/verify/?domain=liebreichsoftware.com)
@@ -83,7 +83,20 @@ check = client.verify_attestation(audit)            # via POST /api/v1/verify-at
 offline = client.verify_attestation(audit, offline=True)  # via /.well-known/jwks.json
 assert check["valid"] and offline["valid"]
 
-# 4. Wallet Telemetry (automatically parsed from X-Liebreich-Credits-Remaining)
+# 4. EU CRA Art. 14 / ENISA EUVD + CISA KEV + FIRST EPSS check (zero source egress, < 32 KiB guard)
+cra = client.cra_enisa_check(
+    ["CVE-2021-44228"],
+    product_name="billing-service",
+    has_formal_sbom=True,
+    has_pinned_lockfile=True,
+    has_cvd_policy=True,
+    has_support_period_declared=True,
+    has_update_signing=True,
+    repo_hash="0123456789abcdef",  # optional anonymized 8-64 hex digest (header only)
+)
+print(cra["craScore"], cra["grade"], cra["activeExploitsCount"], cra["enisaSrpSubmissionApiAvailable"])
+
+# 5. Wallet Telemetry (automatically parsed from X-Liebreich-Credits-Remaining)
 print("Credits remaining:", client.credits_remaining)
 ```
 
@@ -186,6 +199,7 @@ liebreich tools-schema --format openai
 | `audit_gdpr(url)` | `POST /api/v1/dsgvo-check` | Yes | GDPR / § 25 TDDDG pre-consent cookies, Google Fonts & US trackers |
 | `audit_nis2_supplier(domain)` | `POST /api/v1/nis2-supplier-check` | Yes | 4-layer NIS2 (§ 30 BSIG) & EU DORA supplier KYB dossier |
 | `validate_erechnung(payload)` | `POST /api/v1/erechnung-check` | Yes | XRechnung 3.0 (UBL/CII) & ZUGFeRD EN 16931 validator (RAM-only) — [Live web UI](https://liebreichsoftware.com/tools/de/xrechnung-zugferd-pruefen/) |
+| `cra_enisa_check(...)` | `POST /api/v1/cra-enisa-check` | Yes | EU CRA Art. 14 readiness against ENISA EUVD, CISA KEV & FIRST EPSS (CVE IDs + booleans only, `< 32 KiB` pre-check) |
 | `audit_domain(domain)` | `POST /api/v1/domain-audit` | — | RDAP, SPF 10-lookup, DMARC, CAA, TLS & HTTP security headers |
 | `extract_impressum(domain)` | `POST /api/v1/impressum-check` | — | DACH § 5 DDG Impressum, CEO, VAT & Handelsregister extractor |
 | `verify_vat_lei(query)` | `POST /api/v1/vat-lei-check` | — | Official EU Commission VIES VAT & GLEIF v1 ISO-17442 LEI |
@@ -209,13 +223,13 @@ liebreich tools-schema --format openai
 ## Ecosystem & Links
 
 - **Remote MCP Server (`14` Tools) & Node CLI:** [`Liebreich-Software/liebreich-mcp-compliance`](https://github.com/Liebreich-Software/liebreich-mcp-compliance) (`https://liebreichsoftware.com/api/v1/mcp`)
-- **CI/CD GitHub Action Gate:** [`Liebreich-Software/eu-compliance-action`](https://github.com/Liebreich-Software/eu-compliance-action)
+- **CI/CD GitHub Action Gate (`@v2` — CRA Art. 14, EU AI Act & KoSIT XRechnung 3.0.2):** [`Liebreich-Software/eu-compliance-action@v2`](https://github.com/Liebreich-Software/eu-compliance-action)
 - **Open Compliance Benchmarks (190 German Corporations & Banks, CC-BY-4.0):** [`Liebreich-Software/german-corporate-compliance-benchmarks`](https://github.com/Liebreich-Software/german-corporate-compliance-benchmarks)
 - **Public Ed25519 JWKS:** <https://liebreichsoftware.com/.well-known/jwks.json>
 - **Interactive Verifier:** <https://liebreichsoftware.com/verify/>
 - **Pricing (€19 Prepaid Wallet / €49/mo API Pro):** <https://liebreichsoftware.com/pricing/>
 - **Atlassian `Runs on Atlassian` Connect-EOS `31.01.2027` Suite (`19/19` Live Forge Apps · `19/19` No-Login Sandboxes · `20%` Partner Margin):** [Connect-EOS `31.01.2027` Guide](https://liebreichsoftware.com/apps/connect-eos-2027-forge-migration/) · [20% DACH Partner Hub](https://liebreichsoftware.com/de/partner/atlassian/) · [A4 CISO/Admin Approval Sheet](https://liebreichsoftware.com/de/atlassian-freigabe/) · [VPAT 2.5](https://liebreichsoftware.com/trust/vpat/) · [Trust Center](https://liebreichsoftware.com/trust/) · [DORA Resilience Copilot](https://marketplace.atlassian.com/apps/1070319970/dora-resilience-copilot-eu-dora-nis2-ict-risk-engine) · [All 19 Forge Apps](https://liebreichsoftware.com/apps/)
-- **7 Live Offline JetBrains Marketplace IDE Plugins (`v2027.1.1`) (Zero Egress):** [XRechnung Lite (FREE · #37588)](https://plugins.jetbrains.com/plugin/37588-xrechnung-3-0--zugferd-validator-lite) · [XRechnung Pro (#37131)](https://plugins.jetbrains.com/plugin/37131-xrechnung-3-0--zugferd-en-16931-live-validator) · [ZeroLeak Lite (#37739)](https://plugins.jetbrains.com/plugin/37739-zeroleak-secret--pii-guard-lite) · [ZeroLeak Pro (#37129)](https://plugins.jetbrains.com/plugin/37129-zeroleak-secret--pii-guard) · [BFSG Lite (#37740)](https://plugins.jetbrains.com/plugin/37740-bfsg--wcag-2-2-aa-guard-lite) · [BFSG Pro (#37130)](https://plugins.jetbrains.com/plugin/37130-bfsg--wcag-2-2-aa-live-guard) · [NIS2 & DORA Guard (#37721)](https://plugins.jetbrains.com/plugin/37721-nis2--dora-live-compliance-guard)
+- **7 Live Offline JetBrains Marketplace IDE Plugins (Zero Egress):** [XRechnung Lite (FREE · #37588 · `v1.0.4`)](https://plugins.jetbrains.com/plugin/37588-xrechnung-3-0--zugferd-validator-lite) · [XRechnung Pro (#37131 · `v2027.2.3`)](https://plugins.jetbrains.com/plugin/37131-xrechnung-3-0--zugferd-en-16931-live-validator) · [ZeroLeak Lite (#37739 · `v1.0.3`)](https://plugins.jetbrains.com/plugin/37739-zeroleak-secret--pii-guard-lite) · [ZeroLeak Pro (#37129 · `v2027.2.2`)](https://plugins.jetbrains.com/plugin/37129-zeroleak-secret--pii-guard) · [BFSG Lite (#37740 · `v1.0.3`)](https://plugins.jetbrains.com/plugin/37740-bfsg--wcag-2-2-aa-guard-lite) · [BFSG Pro (#37130 · `v2027.2.2`)](https://plugins.jetbrains.com/plugin/37130-bfsg--wcag-2-2-aa-live-guard) · [NIS2 & DORA Guard (#37721 · `v2027.2.2`)](https://plugins.jetbrains.com/plugin/37721-nis2--dora-live-compliance-guard)
 - **German `01.01.2027` E-Invoice Tools & KoSIT Validator Report:** [Free Online Validator + 19 € KoSIT Validator Report (`XRechnung 3.0.2`) (§ 19 UStG, Zero-Storage)](https://liebreichsoftware.com/tools/de/xrechnung-zugferd-pruefen/) · [100% Browser-Offline Validator](https://liebreichsoftware.com/tools/de/xrechnung-zugferd-validator/) · [48h-Fixpaket (bis zu 5 Dateien · 390 € final, § 19 UStG)](https://liebreichsoftware.com/de/e-rechnung-48h-fix/) · [30+ Error & ERP Guides](https://liebreichsoftware.com/tools/de/xrechnung-fehler/)
 
 ## License

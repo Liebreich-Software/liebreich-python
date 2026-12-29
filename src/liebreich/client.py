@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
-from typing import Any, Callable, Mapping
+from typing import Any, Callable, Mapping, Sequence
 
 from .attestation import verify_attestation_offline
 from .exceptions import (
@@ -21,7 +22,11 @@ from .exceptions import (
 )
 
 DEFAULT_BASE_URL = "https://liebreichsoftware.com"
-SDK_VERSION = "1.1.9"
+SDK_VERSION = "1.2.0"
+MAX_CRA_REQUEST_BYTES = 32 * 1024  # Strictly < 32 KiB (32,768 bytes)
+MAX_CRA_CVES = 250
+_CRA_CVE_RE = re.compile(r"^CVE-\d{4}-\d{4,7}$", re.IGNORECASE)
+_CRA_REPO_HASH_RE = re.compile(r"^[0-9a-fA-F]{8,64}$")
 
 # Custom transport signature for testing or custom HTTP backends:
 # (method, url, headers, body_bytes, timeout) -> (status_code, response_headers_dict, body_bytes)
@@ -135,6 +140,7 @@ class LiebreichClient:
         raw_body: bytes | None = None,
         content_type: str | None = "application/json",
         query: Mapping[str, Any] | None = None,
+        extra_headers: Mapping[str, str] | None = None,
         include_auth: bool = True,
     ) -> dict[str, Any]:
         url = f"{self.base_url}{path}"
@@ -151,6 +157,8 @@ class LiebreichClient:
             content_type = None
 
         headers = self._headers(content_type=content_type, include_auth=include_auth)
+        if extra_headers:
+            headers.update(extra_headers)
         status, resp_headers, resp_bytes = self._transport(
             method, url, headers, body_bytes, self.timeout
         )
@@ -283,6 +291,108 @@ class LiebreichClient:
     def triage_cve(self, cve_id: str) -> dict[str, Any]:
         """CISA KEV + FIRST EPSS + NIST NVD deterministic SLA patch triage."""
         return self._request_json("POST", "/api/v1/cve-triage", json_body={"domain": cve_id})
+
+    def cra_enisa_check(
+        self,
+        matched_cves: Sequence[str] | None = None,
+        *,
+        product_name: str = "",
+        component_count: int = 0,
+        redacted_private_count: int = 0,
+        has_formal_sbom: bool = False,
+        has_pinned_lockfile: bool = False,
+        has_cvd_policy: bool = False,
+        has_support_period_declared: bool = False,
+        has_update_signing: bool = False,
+        critical_unpatched_count: int = 0,
+        generate_srp_draft: bool = False,
+        repo_hash: str | None = None,
+    ) -> dict[str, Any]:
+        """EU CRA Art. 14 check against ENISA EUVD, CISA KEV & FIRST EPSS (Ed25519-signed).
+
+        Zero-egress contract: accepts public CVE IDs and hygiene booleans only (no source code,
+        lockfiles, raw SBOMs, or private package names). Enforces the strict `< 32 KiB` body limit
+        and `X-Liebreich-Repo-Hash` hex format client-side before sending any network request.
+        """
+        if matched_cves is None:
+            clean_cves: list[str] = []
+        elif isinstance(matched_cves, (str, bytes)):
+            raise LiebreichValidationError(
+                "'matched_cves' must be a sequence of CVE ID strings, not a single string.",
+                status_code=400,
+                code="invalid_request",
+            )
+        else:
+            seen: set[str] = set()
+            clean_cves = []
+            for item in matched_cves:
+                if not isinstance(item, str):
+                    raise LiebreichValidationError(
+                        "Each entry in 'matched_cves' must be a CVE ID string.",
+                        status_code=400,
+                        code="invalid_request",
+                    )
+                cand = item.strip().upper()
+                if not _CRA_CVE_RE.match(cand):
+                    raise LiebreichValidationError(
+                        f"Invalid CVE ID rejected: {item[:40]!r}",
+                        status_code=400,
+                        code="invalid_request",
+                    )
+                if cand not in seen:
+                    seen.add(cand)
+                    clean_cves.append(cand)
+            clean_cves.sort()
+
+        if len(clean_cves) > MAX_CRA_CVES:
+            raise LiebreichValidationError(
+                f"Too many CVEs ({len(clean_cves)} > {MAX_CRA_CVES}).",
+                status_code=400,
+                code="invalid_request",
+            )
+
+        extra_headers: dict[str, str] | None = None
+        if repo_hash is not None and repo_hash.strip():
+            rh = repo_hash.strip()
+            if not _CRA_REPO_HASH_RE.match(rh):
+                raise LiebreichValidationError(
+                    "repo_hash must be an anonymized 8-64 character hex digest.",
+                    status_code=400,
+                    code="invalid_repo_hash",
+                )
+            extra_headers = {"X-Liebreich-Repo-Hash": rh}
+
+        body: dict[str, Any] = {
+            "schema": "liebreich-cra-enisa-request/v2",
+            "matchedCves": clean_cves,
+            "componentCount": max(0, int(component_count)),
+            "redactedPrivateCount": max(0, int(redacted_private_count)),
+            "hasFormalSbom": bool(has_formal_sbom),
+            "hasPinnedLockfile": bool(has_pinned_lockfile),
+            "hasCvdPolicy": bool(has_cvd_policy),
+            "hasSupportPeriodDeclared": bool(has_support_period_declared),
+            "hasUpdateSigning": bool(has_update_signing),
+            "criticalUnpatchedCount": max(0, int(critical_unpatched_count)),
+            "productName": str(product_name),
+        }
+        if generate_srp_draft:
+            body["generateSrpDraft"] = True
+
+        raw_body = json.dumps(body, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        if len(raw_body) >= MAX_CRA_REQUEST_BYTES:
+            raise LiebreichValidationError(
+                f"Request payload ({len(raw_body)} bytes) exceeds strict < {MAX_CRA_REQUEST_BYTES} byte (32 KiB) limit.",
+                status_code=413,
+                code="payload_too_large",
+            )
+
+        return self._request_json(
+            "POST",
+            "/api/v1/cra-enisa-check",
+            raw_body=raw_body,
+            content_type="application/json",
+            extra_headers=extra_headers,
+        )
 
     def validate_erechnung(self, payload: str | bytes | Path) -> dict[str, Any]:
         """Validate XRechnung 3.0 (UBL/CII) XML or ZUGFeRD/Factur-X PDF strictly in RAM.
