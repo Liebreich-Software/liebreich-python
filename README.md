@@ -15,6 +15,10 @@ Replace brittle headless scrapers and manual multi-vendor compliance spreadsheet
 
 Validate German B2B & B2G e-invoices **100% locally offline** — single files OR full invoice directories, with JSON and SARIF 2.1.0 CI reports (zero network egress, GDPR/GoBD-safe / **100 % lokale EN-16931-Vorprüfung ohne Upload für die E-Rechnungspflicht 2027**):
 
+![XRechnung & ZUGFeRD 15s Live KoSIT Validator Walkthrough](https://liebreichsoftware.com/assets/demos/demo_01_xrechnung_kosit_pdf.webp)
+
+> **Enterprise Security & GDPR Review:** [1-Page Zero-Egress Security, GDPR AVV & Offline-Verification Dossier (PDF, 97 KB)](https://liebreichsoftware.com/assets/docs/liebreich-zero-egress-security-avv-2027.pdf) · [Watch XRechnung Demo MP4 (228 KB)](https://liebreichsoftware.com/assets/demos/demo_01_xrechnung_kosit_pdf.mp4) · [Watch ZeroCI Demo (137 KB WebP)](https://liebreichsoftware.com/assets/demos/demo_02_zeroci_offline_scanner.webp).
+
 ```bash
 pip install liebreich
 liebreich-xrechnung ./invoice.xml
