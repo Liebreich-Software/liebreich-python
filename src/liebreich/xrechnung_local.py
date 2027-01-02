@@ -38,7 +38,41 @@ KOSIT_REPORT_URL = "https://liebreichsoftware.com/tools/de/xrechnung-zugferd-pru
 DIAGNOSE_URL = "https://liebreichsoftware.com/tools/de/xrechnung-zugferd-pruefen/#diagnose-ohne-rechnung"
 RULE_DOCS_URL = "https://liebreichsoftware.com/tools/de/xrechnung-fehler/"
 FIX_PACK_URL = "https://liebreichsoftware.com/de/e-rechnung-48h-fix/"
+BENCHMARK_STUDY_URL = "https://liebreichsoftware.com/studien/kosit-xrechnung-2027-validator-benchmark/"
+PREPAID_19_URL = "https://liebreichsoftware.com/pricing/?plan=agent-credits-19&src=xrechnung-local#instant-checkout"
+PRO_49_URL = "https://liebreichsoftware.com/pricing/?plan=api-pro-49&src=xrechnung-local#instant-checkout"
+BATCH25_URL = "https://liebreichsoftware.com/tools/de/xrechnung-zugferd-pruefen/?paket=erechnung-batch25-19#batch25-root"
 XPTY0004_RULE_ID = "XPTY0004_SILENT_CRASH_GUARD"
+
+
+def _hints_enabled() -> bool:
+    return os.environ.get("LIEBREICH_NO_HINTS", "").strip().lower() not in ("1", "true", "yes")
+
+
+def build_hosted_meta(engine: str = "local-preflight-zero-egress") -> dict[str, Any]:
+    is_local = engine == "local-preflight-zero-egress"
+    return {
+        "engine": engine,
+        "hostedCertification": {
+            "engine": "KoSIT v1.6.3 + Ed25519 Signed GoBD Audit Proof (German RAM-only, 0 disk storage)",
+            "noteEn": (
+                "Local pre-check omits full KoSIT v1.6.3 Schematron & Ed25519 GoBD audit proof. Hosted API: €19 / 2,000 calls or €49/mo Pro (final, § 19 UStG)."
+                if is_local
+                else "Need Batch-25 GoBD audit proof, 2,000 Pro calls (€19), or €49/mo API Pro (final, § 19 UStG)?"
+            ),
+            "noteDe": (
+                "Lokale Vorprüfung ohne KoSIT-v1.6.3-Schematron & Ed25519-GoBD-Nachweis. Hosted-API: 19 € / 2.000 Calls oder 49 €/Mo Pro (Endpreis, § 19 UStG)."
+                if is_local
+                else "25er-Batch-GoBD-Nachweis, 2.000 Pro-Calls (19 €) oder 49 €/Mo API Pro (Endpreis, § 19 UStG)."
+            ),
+            "prepaidUrl": PREPAID_19_URL,
+            "proUrl": PRO_49_URL,
+            "batch25Url": BATCH25_URL,
+            "benchmarkStudyUrl": BENCHMARK_STUDY_URL,
+            "benchmarkStudyEnUrl": f"{BENCHMARK_STUDY_URL}?lang=en",
+            "quoteCli": "liebreich quote api-pro-49 --year --out quote.pdf",
+        },
+    }
 
 
 def _scan_xpty0004_silent_crash(root: ET.Element, root_local: str) -> list[Finding]:
@@ -1072,10 +1106,13 @@ def _build_result(
         "totals": totals,
         "findings": enriched_findings,
         "ruleDocsUrl": RULE_DOCS_URL,
+        "benchmarkStudyUrl": BENCHMARK_STUDY_URL,
     }
     if not valid:
         out["kositReportUrl"] = KOSIT_REPORT_URL
         out["fixPackUrl"] = FIX_PACK_URL
+    if _hints_enabled():
+        out["_meta"] = build_hosted_meta("local-preflight-zero-egress")
     return out
 
 
@@ -1151,10 +1188,13 @@ def validate_directory(root_dir: Path, *, profile: str = "auto") -> dict[str, An
         "skipped": skipped,
         "results": results,
         "ruleDocsUrl": RULE_DOCS_URL,
+        "benchmarkStudyUrl": BENCHMARK_STUDY_URL,
     }
     if not valid:
         out["kositReportUrl"] = KOSIT_REPORT_URL
         out["fixPackUrl"] = FIX_PACK_URL
+    if _hints_enabled():
+        out["_meta"] = build_hosted_meta("local-preflight-zero-egress")
     return out
 
 

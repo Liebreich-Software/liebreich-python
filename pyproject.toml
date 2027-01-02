@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "liebreich"
-version = "1.3.2"
+version = "1.3.3"
 description = "Zero-dependency Python SDK, offline 2027 XRechnung/ZUGFeRD & ZeroCI pre-flight CLIs, native uvx MCP stdio bridge, and AI Agent Tool Adapters (OpenAI, Anthropic, LangChain, CrewAI) with Ed25519 attestation verification."
 readme = "README.md"
 license = { text = "MIT" }

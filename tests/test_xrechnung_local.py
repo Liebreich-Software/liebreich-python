@@ -54,12 +54,16 @@ VALID_UBL = b"""<?xml version="1.0" encoding="UTF-8"?>
 
 
 def test_version_and_valid_ubl_local(tmp_path: Path) -> None:
-    assert liebreich.__version__ == "1.3.2"
+    assert liebreich.__version__ == "1.3.3"
     p = tmp_path / "valid.xml"
     p.write_bytes(VALID_UBL)
     res = validate_erechnung_local(p, profile="xrechnung-3.0")
     assert res["valid"] is True
     assert res["errorCount"] == 0
+    assert res["benchmarkStudyUrl"] == "https://liebreichsoftware.com/studien/kosit-xrechnung-2027-validator-benchmark/"
+    assert res["_meta"]["engine"] == "local-preflight-zero-egress"
+    assert "2,000 calls" in res["_meta"]["hostedCertification"]["noteEn"]
+    assert "2.000 Calls" in res["_meta"]["hostedCertification"]["noteDe"]
 
 
 def test_xrechnung_directory_sarif_and_dedicated_entrypoint(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -135,7 +139,9 @@ def test_cheater_red_broken_and_xxe_and_zugferd_pdf(tmp_path: Path, capsys: pyte
     rc_pdf = cli.main(["--json", "xrechnung-local", str(pdf_p)])
     assert rc_pdf == 0
     out_pdf = capsys.readouterr()
-    assert json.loads(out_pdf.out)["valid"] is True
+    parsed_pdf = json.loads(out_pdf.out)
+    assert parsed_pdf["valid"] is True
+    assert parsed_pdf["_meta"]["hostedCertification"]["engine"].startswith("KoSIT v1.6.3")
 
 
 def test_cheater_red_contextual_rule_doc_urls() -> None:

@@ -16,17 +16,8 @@ from .exceptions import (
     LiebreichRateLimitError,
 )
 
-ERECHNUNG_FIX_HINT = (
-    "Rejected e-invoice? €19 Batch-25 Cross-Device GoBD ZIP / KoSIT v1.6.3 Report (§ 19 UStG): "
-    "https://liebreichsoftware.com/tools/de/xrechnung-zugferd-pruefen/?paket=erechnung-batch25-19#batch25-root | "
-    "€390 48h Export Fix: https://liebreichsoftware.com/de/e-rechnung-48h-fix/ | "
-    "No card? liebreich quote api-pro-49 --year --out quote.pdf"
-)
-PASS_AUDITOR_HINT = (
-    "Need an auditor-grade Ed25519-signed KoSIT v1.6.3 PDF Prüfprotokoll (GoBD / Steuerberater, €19 RAM-only)? "
-    "https://liebreichsoftware.com/tools/de/xrechnung-zugferd-pruefen/#kosit-pro-panel | "
-    "No card? liebreich quote api-pro-49 --year --out quote.pdf"
-)
+ERECHNUNG_FIX_HINT = "Rejected e-invoice? €19 Batch-25 GoBD ZIP / KoSIT v1.6.3 Report -> https://liebreichsoftware.com/tools/de/xrechnung-zugferd-pruefen/?paket=erechnung-batch25-19#batch25-root | Hosted API (€19 / 2,000 calls or €49/mo Pro, Ed25519 proof): https://liebreichsoftware.com/pricing/?plan=agent-credits-19&src=cli#instant-checkout | €390 48h export fix (final, § 19 UStG) -> https://liebreichsoftware.com/de/e-rechnung-48h-fix/ | Study: https://liebreichsoftware.com/studien/kosit-xrechnung-2027-validator-benchmark/ | No card? Run: liebreich quote api-pro-49 --year --out quote.pdf"
+PASS_AUDITOR_HINT = "Local pre-check passed (0 bytes uploaded). Need hosted KoSIT v1.6.3 + Ed25519-signed GoBD audit proof? EN/DE: €19 / 2,000 calls or €49/mo Pro (final, § 19 UStG) -> https://liebreichsoftware.com/tools/de/xrechnung-zugferd-pruefen/#kosit-pro-panel | API: https://liebreichsoftware.com/pricing/?plan=agent-credits-19&src=cli#instant-checkout | No card? liebreich quote api-pro-49 --year --out quote.pdf (LIEBREICH_NO_HINTS=1 to silence)"
 
 
 def _hints_enabled(quiet: bool = False) -> bool:

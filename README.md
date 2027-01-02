@@ -1,4 +1,4 @@
-# `liebreich` — Official Python SDK, Offline 2027 E-Rechnung & ZeroCI CLIs & `uvx` MCP Bridge (`v1.3.0`)
+# `liebreich` — Official Python SDK, Offline 2027 E-Rechnung & ZeroCI CLIs & `uvx` MCP Bridge (`v1.3.3`)
 
 [![WCAG 2.2 AA · Liebreich](https://liebreichsoftware.com/api/v1/badge.svg?domain=liebreichsoftware.com&kind=bfsg)](https://liebreichsoftware.com/verify/?domain=liebreichsoftware.com)
 [![Cyber Hygiene · Liebreich](https://liebreichsoftware.com/api/v1/badge.svg?domain=liebreichsoftware.com&kind=cyber)](https://liebreichsoftware.com/verify/?domain=liebreichsoftware.com)
@@ -38,6 +38,8 @@ print(result["valid"], result["errorCount"], batch["filesChecked"])
 - **1-command control test (red → green first, then own export — local, 0 upload):** Run `cases/06_br_co_10/invalid.xml` (must fail) and `valid.xml` (must pass) from [`xrechnung-3-0-2-erp-acceptance-tests`](https://github.com/Liebreich-Software/xrechnung-3-0-2-erp-acceptance-tests) (`./run-tests.sh --engine preflight` or `liebreich-xrechnung`), then test your own anonymized export locally. Still failing? [ERP-E-Rechnungs-Regressionstest (`390 €` Endpreis § 19 UStG)](https://liebreichsoftware.com/de/erp-erechnung-regressionstest/?src=erp-test).
 - **Kostenloser Zero-Storage KoSIT v1.6.3 Browser-Validator & Auto-Fix (DE Server-RAM · bis 6 MB ZUGFeRD PDF / 2 MB XML · `0` Speicherung · `26` Auto-Fix-Regeln) + KoSIT-Prüfbericht (`19 €` Endpreis § 19 UStG):** [liebreichsoftware.com/tools/de/xrechnung-zugferd-pruefen/](https://liebreichsoftware.com/tools/de/xrechnung-zugferd-pruefen/)
 - **`19 €` Einzelfehler-Diagnose ohne Rechnungs-Upload** *(Endpreis gemäß § 19 UStG, keine USt.-Ausweisung — `0` invoice upload)*: [liebreichsoftware.com/tools/de/xrechnung-zugferd-pruefen/#diagnose-ohne-rechnung](https://liebreichsoftware.com/tools/de/xrechnung-zugferd-pruefen/#diagnose-ohne-rechnung)
+- **Empirical KoSIT v1.6.3 Benchmark Study ([DE](https://liebreichsoftware.com/studien/kosit-xrechnung-2027-validator-benchmark/) · [EN](https://liebreichsoftware.com/studien/kosit-xrechnung-2027-validator-benchmark/?lang=en)):** **7/7** `XPTY0004` vectors break Saxon with HTTP 422 while marking the crashed Schematron step `valid="true"`, plus **6** practical blindspots returning HTTP 200 `<rep:accept/>` (KoSIT v1.6.3 / XRechnung Schematron 2.6.0, `validator#214` & `#148`).
+- **Hosted KoSIT v1.6.3 + Ed25519 Signed GoBD Audit Proof (`RAM-only`, `0` disk storage):** €19 one-time (`2,000` Pro calls, `€0.0095/call`, `agent-credits-19`) · €49/mo API Pro (`25,000` calls/mo, `api-pro-49`) · €470.40/yr Annual Save 20% ([1-Click Checkout](https://liebreichsoftware.com/pricing/?plan=agent-credits-19&src=pypi#instant-checkout) · Net-14 Quote PDF: `liebreich quote api-pro-49 --year --out quote.pdf` · final prices, § 19 UStG).
 - **`390 €` 48h-Fixpaket** *(bis zu 5 anonymisierte Musterdateien, CI-Check, 30 Tage Regression-Check, Stripe oder B2B-Rechnung · Endpreis gemäß § 19 UStG)*: [DE 48h-Fixpaket](https://liebreichsoftware.com/de/e-rechnung-48h-fix/) · [EN Overview](https://liebreichsoftware.com/en/germany-einvoicing-2027-xrechnung-fix/) · [30+ German Error & ERP Rescue Guides](https://liebreichsoftware.com/tools/de/xrechnung-fehler/) · [GitHub Action](https://github.com/Liebreich-Software/xrechnung-en16931-action)
 
 ---
@@ -264,7 +266,7 @@ liebreich tools-schema --format openai
 
 ## Ecosystem & Links
 
-- **Remote MCP Server (`14` Tools) & Node CLI:** [`Liebreich-Software/liebreich-mcp-compliance`](https://github.com/Liebreich-Software/liebreich-mcp-compliance) (`https://liebreichsoftware.com/api/v1/mcp`)
+- **Remote MCP Server (`15` Tools) & Node CLI (`v1.6.3`):** [`Liebreich-Software/liebreich-mcp-compliance`](https://github.com/Liebreich-Software/liebreich-mcp-compliance) (`https://liebreichsoftware.com/api/v1/mcp`)
 - **CI/CD GitHub Action Gate (`@v2` — CRA Art. 14, EU AI Act & KoSIT XRechnung 3.0.2):** [`Liebreich-Software/eu-compliance-action@v2`](https://github.com/Liebreich-Software/eu-compliance-action)
 - **Open Compliance Benchmarks (190 German Corporations & Banks, CC-BY-4.0):** [`Liebreich-Software/german-corporate-compliance-benchmarks`](https://github.com/Liebreich-Software/german-corporate-compliance-benchmarks)
 - **Public Ed25519 JWKS:** <https://liebreichsoftware.com/.well-known/jwks.json>
@@ -283,5 +285,6 @@ MIT © [Liebreich Software](https://liebreichsoftware.com)
 ## Direct Self-Serve Pricing & Air-Gapped Self-Host
 
 - **Prepaid API & Agent Wallet (`€19` one-time, `2,000` Pro calls, never expires · Steuerbefreiung für Kleinunternehmer gemäß § 19 UStG.):** [liebreichsoftware.com/pricing/?plan=agent-credits-19](https://liebreichsoftware.com/pricing/?plan=agent-credits-19)
+- **API Pro (`€49/mo` or `€470.40/yr` Save 20% · `25,000` calls/mo, Ed25519 proofs, § 19 UStG):** [Monthly](https://liebreichsoftware.com/pricing/?plan=api-pro-49) · [Annual Save 20%](https://liebreichsoftware.com/pricing/?plan=api-pro-49&billing_interval=year)
 - **Air-Gapped Self-Host Docker Kit (`€490/yr` Single · `€1,490/yr` Agency · Steuerbefreiung für Kleinunternehmer gemäß § 19 UStG.):** [Liebreich-Software/liebreich-selfhost-kit](https://github.com/Liebreich-Software/liebreich-selfhost-kit) (KoSIT v1.6.3 E-Rechnung + Shopify ScriptTag Rescue)
 - **All `80` Fixed-Price SKUs (`18` Stripe Payment Methods):** [liebreichsoftware.com/pricing/](https://liebreichsoftware.com/pricing/)

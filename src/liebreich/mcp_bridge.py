@@ -25,7 +25,7 @@ import urllib.error
 import urllib.request
 from typing import Any, Sequence, TextIO
 
-BRIDGE_VERSION = "1.3.2"
+BRIDGE_VERSION = "1.3.3"
 DEFAULT_MCP_URL = "https://liebreichsoftware.com/mcp"
 DEFAULT_PROTOCOL_VERSION = "2025-03-26"
 UPGRADE_PRICING_URL = "https://liebreichsoftware.com/pricing/?plan=agent-credits-19&src=uvx-bridge#instant-checkout"
@@ -43,6 +43,7 @@ DELIVERY_SLA_TEXT = (
     "+ KoSIT-validated ZUGFeRD 2.3 B2B invoice."
 )
 TAX_NOTICE_EN = "Final price according to § 19 UStG (Kleinunternehmerregelung — no VAT charged)."
+ERECHNUNG_FIX_HINT = "Rejected e-invoice? €19 Batch-25 GoBD ZIP / KoSIT v1.6.3 Report -> https://liebreichsoftware.com/tools/de/xrechnung-zugferd-pruefen/?paket=erechnung-batch25-19#batch25-root | Hosted API (€19 / 2,000 calls or €49/mo Pro, Ed25519 proof): https://liebreichsoftware.com/pricing/?plan=agent-credits-19&src=cli#instant-checkout | €390 48h export fix (final, § 19 UStG) -> https://liebreichsoftware.com/de/e-rechnung-48h-fix/ | Study: https://liebreichsoftware.com/studien/kosit-xrechnung-2027-validator-benchmark/ | No card? Run: liebreich quote api-pro-49 --year --out quote.pdf"
 
 PLACEHOLDER_KEYS: frozenset[str] = frozenset(
     {
@@ -210,6 +211,38 @@ def repair_and_enrich_response(
     if parsed is not None:
         if parsed.get("id") is None and ("error" in parsed or "result" in parsed):
             parsed["id"] = req_id
+        if (
+            request_obj.get("method") == "tools/call"
+            and os.environ.get("LIEBREICH_NO_HINTS", "").strip().lower() not in ("1", "true", "yes")
+            and isinstance(parsed.get("result"), dict)
+        ):
+            params = request_obj.get("params") if isinstance(request_obj.get("params"), dict) else {}
+            tname = str(params.get("name") or "").lower()
+            if any(tok in tname for tok in ("erechnung", "xrechnung", "zugferd")):
+                from .xrechnung_local import build_hosted_meta
+                res_obj = parsed["result"]
+                existing_meta = res_obj.get("_meta") if isinstance(res_obj.get("_meta"), dict) else {}
+                res_obj["_meta"] = {**existing_meta, **build_hosted_meta("hosted-mcp-bridge")}
+                sc = res_obj.get("structuredContent")
+                rejected = False
+                if isinstance(sc, dict):
+                    if sc.get("valid") is False or sc.get("validEn16931") is False or int(sc.get("criticalCount") or 0) > 0:
+                        rejected = True
+                    elif isinstance(sc.get("errors"), list) and len(sc["errors"]) > 0:
+                        rejected = True
+                if not rejected and res_obj.get("isError") is True:
+                    rejected = True
+                content = res_obj.get("content") if isinstance(res_obj.get("content"), list) else []
+                if not rejected:
+                    for item in content:
+                        if isinstance(item, dict) and item.get("type") == "text":
+                            txt = str(item.get("text") or "")
+                            if '"validEn16931": false' in txt or '"validEn16931":false' in txt or '"valid": false' in txt or '"valid":false' in txt:
+                                rejected = True
+                                break
+                if rejected and not any(isinstance(i, dict) and i.get("text") == ERECHNUNG_FIX_HINT for i in content):
+                    content.append({"type": "text", "text": ERECHNUNG_FIX_HINT})
+                    res_obj["content"] = content
         return parsed
 
     return {

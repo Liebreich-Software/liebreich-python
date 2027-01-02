@@ -277,3 +277,25 @@ def test_readme_has_no_dummy_key_exports() -> None:
     assert "lb_live_existing_key" not in readme
     assert "awaiting_payment" in readme
     assert "Retry-After" in readme
+    assert "kosit-xrechnung-2027-validator-benchmark" in readme
+    assert "2,000" in readme
+    assert "470.40" in readme
+    assert "15` Tools" in readme
+    assert "v1.3.3" in readme
+
+
+def test_mcp_bridge_enriches_erechnung_and_respects_no_hints(monkeypatch) -> None:
+    from liebreich.mcp_bridge import repair_and_enrich_response
+    req = {"jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": {"name": "validate_erechnung_xml", "arguments": {}}}
+    red_body = json.dumps({"jsonrpc": "2.0", "id": 7, "result": {"content": [{"type": "text", "text": "x"}], "structuredContent": {"validEn16931": False}}})
+    green_body = json.dumps({"jsonrpc": "2.0", "id": 7, "result": {"content": [{"type": "text", "text": "ok"}], "structuredContent": {"validEn16931": True}}})
+    monkeypatch.delenv("LIEBREICH_NO_HINTS", raising=False)
+    r_red = repair_and_enrich_response(req, 200, red_body, {})
+    assert r_red is not None and len(r_red["result"]["content"]) == 2
+    assert r_red["result"]["_meta"]["engine"] == "hosted-mcp-bridge"
+    r_green = repair_and_enrich_response(req, 200, green_body, {})
+    assert r_green is not None and len(r_green["result"]["content"]) == 1
+    assert r_green["result"]["_meta"]["hostedCertification"]["prepaidUrl"].startswith("https://liebreichsoftware.com/pricing/")
+    monkeypatch.setenv("LIEBREICH_NO_HINTS", "1")
+    r_quiet = repair_and_enrich_response(req, 200, red_body, {})
+    assert r_quiet is not None and "_meta" not in r_quiet["result"] and len(r_quiet["result"]["content"]) == 1
