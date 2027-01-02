@@ -155,7 +155,19 @@ def build_parser() -> argparse.ArgumentParser:
         aliases=["ci-audit"],
         help="100% ZERO-EGRESS offline ZeroCI-compatible GitHub Actions, Dockerfile & Compose security auditor",
     )
-    p_zci.add_argument("--repo", "-r", default=".", help="Workspace directory to audit (default: current directory)")
+    p_zci.add_argument(
+        "repo_pos",
+        nargs="?",
+        default=None,
+        help="Workspace directory to audit (positional shorthand, default: current directory)",
+    )
+    p_zci.add_argument(
+        "--repo",
+        "-r",
+        dest="repo_opt",
+        default=None,
+        help="Workspace directory to audit (overrides positional path; default: current directory)",
+    )
     p_zci.add_argument("--format", "-f", dest="out_format", choices=("text", "json", "sarif"), default="text")
     p_zci.add_argument("--out", "-o", default=None, help="Optional output file path for json/sarif report")
     p_zci.add_argument("--fail-on", choices=("error", "warning", "info", "none"), default="error")
@@ -265,7 +277,8 @@ def main(argv: Sequence[str] | None = None, *, client: LiebreichClient | None = 
 
     if args.command in ("zeroci", "ci-audit"):
         from . import zeroci_local as zci
-        repo_path = Path(args.repo)
+        repo_arg = args.repo_opt if args.repo_opt is not None else (args.repo_pos if args.repo_pos is not None else ".")
+        repo_path = Path(repo_arg)
         if not repo_path.exists() or not repo_path.is_dir():
             print(f"Error: workspace directory not found: {repo_path}", file=sys.stderr)
             return 2
@@ -386,8 +399,10 @@ def main(argv: Sequence[str] | None = None, *, client: LiebreichClient | None = 
     except LiebreichPaymentRequiredError as exc:
         print(f"HTTP 402 Payment Required ({exc.code}): {exc.message}", file=sys.stderr)
         print(
-            "Top up 500 Pro calls (€19 one-time, final § 19 UStG, never expires): "
-            "liebreich wallet agent-credits-19  |  https://liebreichsoftware.com/pricing/?plan=agent-credits-19",
+            "Instant Upgrade (<30s automated API key, zero human approval, KoSIT-validated ZUGFeRD 2.3 B2B invoice, final § 19 UStG):\n"
+            f"  • 500 Prepaid Calls (€19 one-time, never expires): {exc.upgrade_url}\n"
+            f"  • API Pro Annual · Save 20% (€470.40/yr, 25,000 calls/mo): {exc.annual_upgrade_url}\n"
+            "  • CLI headless flow: liebreich wallet agent-credits-19 -> liebreich claim <session_id> <claim_token>",
             file=sys.stderr,
         )
         return 3

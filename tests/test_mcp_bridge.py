@@ -127,3 +127,63 @@ def test_stdio_bridge_handles_http_402_error_via_cli(monkeypatch: pytest.MonkeyP
     assert out_msg["id"] == 99
     assert out_msg["result"]["isError"] is True
     assert "agent-credits-19" in out_msg["result"]["content"][0]["text"]
+
+
+def test_http_402_surfaces_instant_checkout_annual_save20_30s_sla_and_zugferd(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def _fake_urlopen_402(req: urllib.request.Request, timeout: float = 30.0) -> Any:
+        hdrs = {
+            "Content-Type": "application/json",
+            "X-Liebreich-Upgrade-Url": "https://liebreichsoftware.com/pricing/?plan=agent-credits-19&src=mcp402#instant-checkout",
+            "X-Liebreich-Annual-Upgrade-Url": "https://liebreichsoftware.com/pricing/?plan=api-pro-49&billing_interval=year&src=mcp402#instant-checkout",
+            "X-Liebreich-Quota-Limit": "25",
+            "X-Liebreich-Quota-Remaining": "0",
+        }
+        body = json.dumps(
+            {
+                "jsonrpc": "2.0",
+                "id": 77,
+                "error": {
+                    "code": -32002,
+                    "message": "Daily free tier quota (25 tool calls/day) exhausted.",
+                    "data": {
+                        "stripeCheckout": {
+                            "instantCheckoutUrl": "https://liebreichsoftware.com/pricing/?plan=agent-credits-19&src=mcp402#instant-checkout",
+                            "annualCheckoutUrl": "https://liebreichsoftware.com/pricing/?plan=api-pro-49&billing_interval=year&src=mcp402#instant-checkout",
+                            "deliverySla": "Automated lb_live_ API key delivery in <30s after Stripe payment (zero human approval) + KoSIT-validated ZUGFeRD 2.3 B2B invoice.",
+                        }
+                    },
+                },
+            }
+        ).encode()
+        raise urllib.error.HTTPError(req.full_url, 402, "Payment Required", hdrs, io.BytesIO(body))  # type: ignore[arg-type]
+
+    monkeypatch.setattr(urllib.request, "urlopen", _fake_urlopen_402)
+    bridge = StdioMcpBridge(endpoint="https://liebreichsoftware.com/mcp", api_key="REPLACE_ME")
+    assert bridge.api_key == ""
+    assert _clean_api_key("Bearer ${env:LIEBREICH_API_KEY}") == ""
+    assert _clean_api_key("TODO") == ""
+
+    stdin = io.StringIO(
+        json.dumps({"jsonrpc": "2.0", "id": 77, "method": "tools/call", "params": {"name": "audit_domain_security"}}) + "\n"
+    )
+    stdout = io.StringIO()
+    assert bridge.run_stdio(stdin=stdin, stdout=stdout) == 0
+
+    out_msg = json.loads(stdout.getvalue().strip())
+    assert out_msg["id"] == 77
+    assert out_msg["result"]["isError"] is True
+    txt = out_msg["result"]["content"][0]["text"]
+    assert "https://liebreichsoftware.com/pricing/?plan=agent-credits-19&src=mcp402#instant-checkout" in txt
+    assert "billing_interval=year" in txt
+    assert "<30s" in txt
+    assert "ZUGFeRD" in txt
+    assert "get_agent_upgrade_checkout" in txt
+    meta = out_msg["result"]["_meta"]
+    assert meta["upgradeUrl"].endswith("#instant-checkout")
+    assert "billing_interval=year" in meta["annualUpgradeUrl"]
+    assert meta["freeCheckoutTool"] == "get_agent_upgrade_checkout"
+    assert "<30s" in meta["deliverySla"]
+    err = capsys.readouterr().err
+    assert "#instant-checkout" in err and "billing_interval=year" in err

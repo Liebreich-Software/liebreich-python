@@ -20,9 +20,10 @@ from .exceptions import (
     LiebreichValidationError,
     WalletTelemetry,
 )
+from .mcp_bridge import _clean_api_key
 
 DEFAULT_BASE_URL = "https://liebreichsoftware.com"
-SDK_VERSION = "1.3.0"
+SDK_VERSION = "1.3.1"
 MAX_CRA_REQUEST_BYTES = 32 * 1024  # Strictly < 32 KiB (32,768 bytes)
 MAX_CRA_CVES = 250
 _CRA_CVE_RE = re.compile(r"^CVE-\d{4}-\d{4,7}$", re.IGNORECASE)
@@ -86,11 +87,11 @@ class LiebreichClient:
         on_telemetry: Callable[[WalletTelemetry], None] | None = None,
         transport: TransportFn | None = None,
     ) -> None:
-        self.api_key: str = (
+        self.api_key: str = _clean_api_key(
             api_key
             if api_key is not None
             else (os.environ.get("LIEBREICH_API_KEY") or "")
-        ).strip()
+        )
         resolved_base = base_url or os.environ.get("LIEBREICH_BASE_URL") or DEFAULT_BASE_URL
         self.base_url: str = resolved_base.rstrip("/")
         self.timeout: float = float(timeout)
@@ -203,6 +204,8 @@ class LiebreichClient:
                 code=err_code,
                 payload=data,
                 credits_remaining=credits_rem if credits_rem is not None else 0,
+                upgrade_url=headers_lc.get("x-liebreich-upgrade-url"),
+                annual_upgrade_url=headers_lc.get("x-liebreich-annual-upgrade-url"),
             )
         if status == 429:
             raise LiebreichRateLimitError(

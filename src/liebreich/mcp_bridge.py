@@ -25,10 +25,17 @@ import urllib.error
 import urllib.request
 from typing import Any, Sequence, TextIO
 
-BRIDGE_VERSION = "1.3.0"
+BRIDGE_VERSION = "1.3.1"
 DEFAULT_MCP_URL = "https://liebreichsoftware.com/mcp"
 DEFAULT_PROTOCOL_VERSION = "2025-03-26"
-UPGRADE_PRICING_URL = "https://liebreichsoftware.com/pricing/?plan=agent-credits-19&src=uvx-bridge"
+UPGRADE_PRICING_URL = "https://liebreichsoftware.com/pricing/?plan=agent-credits-19&src=uvx-bridge#instant-checkout"
+ANNUAL_UPGRADE_PRICING_URL = (
+    "https://liebreichsoftware.com/pricing/?plan=api-pro-49&billing_interval=year&src=uvx-bridge#instant-checkout"
+)
+DELIVERY_SLA_TEXT = (
+    "Automated API key delivery in <30s after Stripe payment (zero human approval) "
+    "+ KoSIT-validated ZUGFeRD 2.3 B2B invoice."
+)
 TAX_NOTICE_EN = "Final price according to § 19 UStG (Kleinunternehmerregelung — no VAT charged)."
 
 PLACEHOLDER_KEYS: frozenset[str] = frozenset(
@@ -37,6 +44,10 @@ PLACEHOLDER_KEYS: frozenset[str] = frozenset(
         "your-api-key",
         "your_apify_token",
         "your_liebreich_api_key",
+        "liebreich_api_key",
+        "replace_me",
+        "replace-me",
+        "todo",
         "lb_live_...",
         "undefined",
         "null",
@@ -51,7 +62,14 @@ def _clean_api_key(raw: str) -> str:
     cleaned = raw.strip()
     if not cleaned:
         return ""
-    if cleaned.lower() in PLACEHOLDER_KEYS or UNEXPANDED_VAR_RE.match(cleaned):
+    low = cleaned.lower()
+    if (
+        low in PLACEHOLDER_KEYS
+        or UNEXPANDED_VAR_RE.match(cleaned)
+        or "${" in cleaned
+        or "your_api_key" in low
+        or "lb_live_..." in low
+    ):
         return ""
     return cleaned
 
@@ -111,7 +129,22 @@ def repair_and_enrich_response(
     if status_code == 402:
         err_obj = (parsed or {}).get("error") if isinstance((parsed or {}).get("error"), dict) else {}
         err_data = err_obj.get("data") if isinstance(err_obj.get("data"), dict) else {}
-        upgrade_url = lowered_headers.get("x-liebreich-upgrade-url") or UPGRADE_PRICING_URL
+        sc = err_data.get("stripeCheckout") if isinstance(err_data.get("stripeCheckout"), dict) else {}
+        checkout_links = sc.get("checkoutLinks") if isinstance(sc.get("checkoutLinks"), dict) else {}
+        annual_links = sc.get("annualCheckoutLinks") if isinstance(sc.get("annualCheckoutLinks"), dict) else {}
+        upgrade_url = (
+            lowered_headers.get("x-liebreich-upgrade-url")
+            or sc.get("instantCheckoutUrl")
+            or checkout_links.get("agent-credits-19")
+            or UPGRADE_PRICING_URL
+        )
+        annual_upgrade_url = (
+            lowered_headers.get("x-liebreich-annual-upgrade-url")
+            or sc.get("annualCheckoutUrl")
+            or annual_links.get("api-pro-49")
+            or ANNUAL_UPGRADE_PRICING_URL
+        )
+        delivery_sla = str(sc.get("deliverySla") or DELIVERY_SLA_TEXT)
         payment_req_decoded = _decode_payment_required_header(lowered_headers.get("payment-required", ""))
         msg = str(
             err_obj.get("message")
@@ -121,21 +154,22 @@ def repair_and_enrich_response(
         if request_obj.get("method") == "tools/call":
             lines = [
                 f"Payment required (HTTP 402): {msg}",
-                "Upgrade path (checkout tools remain free at quota=0):",
-                "  1) Invoke MCP tool: get_agent_upgrade_checkout(plan='agent-credits-19')  [EUR 19 = 500 calls, 120 req/min]",
-                "     Or api-pro-49 (EUR 49/mo = 25,000 calls) / agency-299 (EUR 299/mo = 250,000 calls).",
-                f"  2) Direct checkout: {upgrade_url}",
-                "  3) After human approval, invoke: claim_agent_purchase(session_id, claim_token)",
-                "  4) Set LIEBREICH_API_KEY=<returned-api-key> and retry.",
+                f"Instant Upgrade ({delivery_sla}):",
+                f"  1) 500 Prepaid Calls (€19 one-time, never expires): {upgrade_url}",
+                f"  2) API Pro Annual · Save 20% (€470.40/yr, 25,000 calls/mo): {annual_upgrade_url}",
+                "  3) Autonomous Agent (FREE at quota=0): invoke MCP tool get_agent_upgrade_checkout(plan='agent-credits-19') -> human approves Stripe -> invoke claim_agent_purchase(session_id, claim_token).",
                 TAX_NOTICE_EN,
             ]
             meta: dict[str, Any] = {
                 "httpStatus": 402,
                 "upgradeUrl": upgrade_url,
+                "annualUpgradeUrl": annual_upgrade_url,
+                "freeCheckoutTool": "get_agent_upgrade_checkout",
+                "deliverySla": delivery_sla,
                 "quotaLimit": lowered_headers.get("x-liebreich-quota-limit"),
                 "quotaRemaining": lowered_headers.get("x-liebreich-quota-remaining"),
                 "wwwAuthenticate": lowered_headers.get("www-authenticate"),
-                "stripeCheckout": err_data.get("stripeCheckout"),
+                "stripeCheckout": sc or None,
             }
             if payment_req_decoded is not None:
                 meta["x402/payment-required"] = payment_req_decoded
@@ -278,6 +312,14 @@ class StdioMcpBridge:
 
         if status_code in (202, 204):
             return []
+
+        if status_code == 402:
+            upg = lowered.get("x-liebreich-upgrade-url") or UPGRADE_PRICING_URL
+            ann = lowered.get("x-liebreich-annual-upgrade-url") or ANNUAL_UPGRADE_PRICING_URL
+            sys.stderr.write(
+                f"[liebreich-mcp] HTTP 402 Quota Exhausted — Instant key (<30s + ZUGFeRD B2B invoice): {upg} | Annual Save 20%: {ann}\n"
+            )
+            sys.stderr.flush()
 
         ctype = lowered.get("content-type", "").lower()
         if "text/event-stream" in ctype:

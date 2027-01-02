@@ -43,7 +43,7 @@ class LiebreichError(Exception):
 
 
 class LiebreichPaymentRequiredError(LiebreichError):
-    """Raised on HTTP 402 when a prepaid agent wallet has 0 credits remaining."""
+    """Raised on HTTP 402 when free quota or a prepaid agent wallet has 0 calls remaining."""
 
     def __init__(
         self,
@@ -52,6 +52,8 @@ class LiebreichPaymentRequiredError(LiebreichError):
         code: str = "credits_exhausted",
         payload: dict[str, Any] | None = None,
         credits_remaining: int | None = 0,
+        upgrade_url: str | None = None,
+        annual_upgrade_url: str | None = None,
     ) -> None:
         super().__init__(
             message,
@@ -60,6 +62,30 @@ class LiebreichPaymentRequiredError(LiebreichError):
             payload=payload,
             credits_remaining=credits_remaining if credits_remaining is not None else 0,
         )
+        self._upgrade_url = upgrade_url
+        self._annual_upgrade_url = annual_upgrade_url
+
+    @property
+    def upgrade_url(self) -> str:
+        if self._upgrade_url:
+            return self._upgrade_url
+        err = self.payload.get("error") if isinstance(self.payload.get("error"), dict) else {}
+        data = err.get("data") if isinstance(err.get("data"), dict) else {}
+        sc = data.get("stripeCheckout") if isinstance(data.get("stripeCheckout"), dict) else {}
+        if isinstance(sc.get("instantCheckoutUrl"), str) and sc["instantCheckoutUrl"]:
+            return sc["instantCheckoutUrl"]
+        return "https://liebreichsoftware.com/pricing/?plan=agent-credits-19&src=python-sdk#instant-checkout"
+
+    @property
+    def annual_upgrade_url(self) -> str:
+        if self._annual_upgrade_url:
+            return self._annual_upgrade_url
+        err = self.payload.get("error") if isinstance(self.payload.get("error"), dict) else {}
+        data = err.get("data") if isinstance(err.get("data"), dict) else {}
+        sc = data.get("stripeCheckout") if isinstance(data.get("stripeCheckout"), dict) else {}
+        if isinstance(sc.get("annualCheckoutUrl"), str) and sc["annualCheckoutUrl"]:
+            return sc["annualCheckoutUrl"]
+        return "https://liebreichsoftware.com/pricing/?plan=api-pro-49&billing_interval=year&src=python-sdk#instant-checkout"
 
     @property
     def recommended_product(self) -> str:

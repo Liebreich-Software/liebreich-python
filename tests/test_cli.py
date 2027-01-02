@@ -71,7 +71,11 @@ def test_cli_402_returns_exit_code_3(capsys) -> None:
     def _tr(method, url, headers, body, timeout):
         return (
             402,
-            {"X-Liebreich-Credits-Remaining": "0"},
+            {
+                "X-Liebreich-Credits-Remaining": "0",
+                "X-Liebreich-Upgrade-Url": "https://liebreichsoftware.com/pricing/?plan=agent-credits-19&src=mcp402#instant-checkout",
+                "X-Liebreich-Annual-Upgrade-Url": "https://liebreichsoftware.com/pricing/?plan=api-pro-49&billing_interval=year&src=mcp402#instant-checkout",
+            },
             json.dumps({"error": {"code": "credits_exhausted", "message": "Empty"}}).encode(),
         )
 
@@ -80,6 +84,25 @@ def test_cli_402_returns_exit_code_3(capsys) -> None:
     assert rc == 3
     err = capsys.readouterr().err
     assert "402" in err
+    assert "#instant-checkout" in err
+    assert "billing_interval=year" in err
+    assert "<30s" in err
+    assert "ZUGFeRD" in err
+    assert "lb_live_" not in err
+
+
+def test_client_strips_unexpanded_placeholder_api_key() -> None:
+    seen: list[dict[str, str]] = []
+
+    def _tr(method, url, headers, body, timeout):
+        seen.append(dict(headers))
+        return (200, {}, json.dumps({"ok": True}).encode())
+
+    c = LiebreichClient(api_key="${env:LIEBREICH_API_KEY}", transport=_tr)
+    assert c.api_key == ""
+    c.enrich_company("example.com")
+    assert "Authorization" not in seen[0]
+    assert "X-API-Key" not in seen[0]
 
 
 def test_cli_erechnung_red_failure_hint_on_stderr_preserves_json_stdout(tmp_path: Path, capsys) -> None:

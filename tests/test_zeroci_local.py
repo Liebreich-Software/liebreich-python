@@ -202,3 +202,34 @@ def test_zeroci_redos_linear_time_adversarial(tmp_path: Path) -> None:
     assert elapsed_ms < 500.0, f"Adversarial ReDoS scan took too long: {elapsed_ms:.1f}ms"
     assert rep["summary"]["filesScanned"] == 2
     assert rep["summary"]["errors"] >= 3
+
+
+def test_zeroci_cli_accepts_both_positional_path_and_repo_flag(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Permanent #2942 fix: both `liebreich zeroci .` and `liebreich zeroci --repo .` MUST work."""
+    green = tmp_path / "pos_green"
+    green.mkdir()
+    sha64 = "d" * 64
+    (green / "Dockerfile").write_text(
+        f"FROM python:3.12-slim@sha256:{sha64}\nUSER 10001:10001\n",
+        encoding="utf-8",
+    )
+
+    rc_pos = cli.main(["zeroci", str(green), "--format", "json"])
+    assert rc_pos == 0
+    out_pos = json.loads(capsys.readouterr().out)
+    assert out_pos["summary"]["score"] == 100
+
+    rc_entry = cli.main_zeroci([str(green), "--format", "json"])
+    assert rc_entry == 0
+    assert json.loads(capsys.readouterr().out)["summary"]["score"] == 100
+
+    rc_flag = cli.main(["zeroci", "--repo", str(green), "--format", "json"])
+    assert rc_flag == 0
+    assert json.loads(capsys.readouterr().out)["summary"]["score"] == 100
+
+    # Explicit --repo overrides positional argument cleanly
+    rc_override = cli.main(["zeroci", str(tmp_path / "nonexistent"), "--repo", str(green), "--format", "json"])
+    assert rc_override == 0
+    assert json.loads(capsys.readouterr().out)["summary"]["score"] == 100
