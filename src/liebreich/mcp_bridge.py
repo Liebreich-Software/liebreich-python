@@ -25,12 +25,18 @@ import urllib.error
 import urllib.request
 from typing import Any, Sequence, TextIO
 
-BRIDGE_VERSION = "1.3.1"
+BRIDGE_VERSION = "1.3.2"
 DEFAULT_MCP_URL = "https://liebreichsoftware.com/mcp"
 DEFAULT_PROTOCOL_VERSION = "2025-03-26"
 UPGRADE_PRICING_URL = "https://liebreichsoftware.com/pricing/?plan=agent-credits-19&src=uvx-bridge#instant-checkout"
 ANNUAL_UPGRADE_PRICING_URL = (
     "https://liebreichsoftware.com/pricing/?plan=api-pro-49&billing_interval=year&src=uvx-bridge#instant-checkout"
+)
+DEFAULT_QUOTE_PDF_URL = (
+    "https://liebreichsoftware.com/api/v1/checkout/quote-pdf?product_id=api-pro-49&billing_interval=year&lang=en"
+)
+DEFAULT_CORPORATE_INVOICE_URL = (
+    "https://liebreichsoftware.com/tools/de/audit-beauftragen/?paket=custom-enterprise&src=uvx-bridge#bestellen"
 )
 DELIVERY_SLA_TEXT = (
     "Automated API key delivery in <30s after Stripe payment (zero human approval) "
@@ -134,6 +140,7 @@ def repair_and_enrich_response(
         annual_links = sc.get("annualCheckoutLinks") if isinstance(sc.get("annualCheckoutLinks"), dict) else {}
         upgrade_url = (
             lowered_headers.get("x-liebreich-upgrade-url")
+            or sc.get("bucketResumeCheckoutUrl")
             or sc.get("instantCheckoutUrl")
             or checkout_links.get("agent-credits-19")
             or UPGRADE_PRICING_URL
@@ -144,26 +151,39 @@ def repair_and_enrich_response(
             or annual_links.get("api-pro-49")
             or ANNUAL_UPGRADE_PRICING_URL
         )
+        quote_pdf_url = (
+            lowered_headers.get("x-liebreich-quote-pdf-url")
+            or sc.get("corporateQuotePdfUrl")
+            or DEFAULT_QUOTE_PDF_URL
+        )
+        corporate_invoice_url = str(sc.get("corporateInvoiceUrl") or DEFAULT_CORPORATE_INVOICE_URL)
+        bucket_auto_resume = bool(sc.get("bucketAutoResume"))
         delivery_sla = str(sc.get("deliverySla") or DELIVERY_SLA_TEXT)
         payment_req_decoded = _decode_payment_required_header(lowered_headers.get("payment-required", ""))
         msg = str(
             err_obj.get("message")
-            or "Free tier quota (25 billable calls/day) exhausted. Call get_agent_upgrade_checkout(plan='agent-credits-19')."
+            or "Free tier quota (5 billable calls/day) exhausted. Call get_agent_upgrade_checkout(plan='agent-credits-19')."
         )
 
         if request_obj.get("method") == "tools/call":
+            resume_note = ", zero-restart auto-unlock" if bucket_auto_resume else ""
             lines = [
                 f"Payment required (HTTP 402): {msg}",
                 f"Instant Upgrade ({delivery_sla}):",
-                f"  1) 500 Prepaid Calls (€19 one-time, never expires): {upgrade_url}",
+                f"  1) 2,000 Prepaid Calls (€19 one-time, €0.0095/call{resume_note}): {upgrade_url}",
                 f"  2) API Pro Annual · Save 20% (€470.40/yr, 25,000 calls/mo): {annual_upgrade_url}",
-                "  3) Autonomous Agent (FREE at quota=0): invoke MCP tool get_agent_upgrade_checkout(plan='agent-credits-19') -> human approves Stripe -> invoke claim_agent_purchase(session_id, claim_token).",
+                f"  3) No corporate card? Ed25519 Quote PDF (Net-14): {quote_pdf_url}",
+                f"     Or Net-14 B2B Invoice: {corporate_invoice_url}",
+                "  4) Autonomous Agent (FREE at quota=0): invoke MCP tool get_agent_upgrade_checkout(plan='agent-credits-19') -> human approves Stripe -> invoke claim_agent_purchase(session_id, claim_token).",
                 TAX_NOTICE_EN,
             ]
             meta: dict[str, Any] = {
                 "httpStatus": 402,
                 "upgradeUrl": upgrade_url,
                 "annualUpgradeUrl": annual_upgrade_url,
+                "corporateQuotePdfUrl": quote_pdf_url,
+                "corporateInvoiceUrl": corporate_invoice_url,
+                "bucketAutoResume": bucket_auto_resume,
                 "freeCheckoutTool": "get_agent_upgrade_checkout",
                 "deliverySla": delivery_sla,
                 "quotaLimit": lowered_headers.get("x-liebreich-quota-limit"),
@@ -313,11 +333,12 @@ class StdioMcpBridge:
         if status_code in (202, 204):
             return []
 
-        if status_code == 402:
+        if status_code == 402 and os.environ.get("LIEBREICH_NO_HINTS", "").strip().lower() not in ("1", "true", "yes"):
             upg = lowered.get("x-liebreich-upgrade-url") or UPGRADE_PRICING_URL
             ann = lowered.get("x-liebreich-annual-upgrade-url") or ANNUAL_UPGRADE_PRICING_URL
+            qt = lowered.get("x-liebreich-quote-pdf-url") or DEFAULT_QUOTE_PDF_URL
             sys.stderr.write(
-                f"[liebreich-mcp] HTTP 402 Quota Exhausted — Instant key (<30s + ZUGFeRD B2B invoice): {upg} | Annual Save 20%: {ann}\n"
+                f"[liebreich-mcp] HTTP 402 Quota Exhausted (5 free/day) — 2,000 calls €19 (<30s): {upg} | Annual Save 20%: {ann} | Quote PDF (no card): {qt}\n"
             )
             sys.stderr.flush()
 

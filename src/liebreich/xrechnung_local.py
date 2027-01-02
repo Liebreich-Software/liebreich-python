@@ -38,6 +38,73 @@ KOSIT_REPORT_URL = "https://liebreichsoftware.com/tools/de/xrechnung-zugferd-pru
 DIAGNOSE_URL = "https://liebreichsoftware.com/tools/de/xrechnung-zugferd-pruefen/#diagnose-ohne-rechnung"
 RULE_DOCS_URL = "https://liebreichsoftware.com/tools/de/xrechnung-fehler/"
 FIX_PACK_URL = "https://liebreichsoftware.com/de/e-rechnung-48h-fix/"
+XPTY0004_RULE_ID = "XPTY0004_SILENT_CRASH_GUARD"
+
+
+def _scan_xpty0004_silent_crash(root: ET.Element, root_local: str) -> list[Finding]:
+    """Fail-closed zero-egress scan for KoSIT v1.6.3 XPTY0004 repeated-element crashes (validator#214)."""
+    out: list[Finding] = []
+
+    def _kids(el: ET.Element, name: str) -> list[ET.Element]:
+        return [c for c in el if _local_name(c.tag) == name]
+
+    def _first(el: ET.Element, name: str) -> ET.Element | None:
+        for c in el:
+            if _local_name(c.tag) == name:
+                return c
+        return None
+
+    if root_local in ("Invoice", "CreditNote"):
+        for sup in _kids(root, "AccountingSupplierParty"):
+            for party in _kids(sup, "Party"):
+                les = _kids(party, "PartyLegalEntity")
+                if len(les) > 1:
+                    out.append(Finding(XPTY0004_RULE_ID, "ERROR", "BT-27", "KoSIT v1.6.3 XPTY0004 silent-crash risk (BR-06)", f"Seller cac:PartyLegalEntity appears {len(les)}x (EN 16931 max: 1).", "Keep exactly one <cac:PartyLegalEntity> (BT-27) under AccountingSupplierParty/Party."))
+        for cust in _kids(root, "AccountingCustomerParty"):
+            for party in _kids(cust, "Party"):
+                les = _kids(party, "PartyLegalEntity")
+                if len(les) > 1:
+                    out.append(Finding(XPTY0004_RULE_ID, "ERROR", "BT-44", "KoSIT v1.6.3 XPTY0004 silent-crash risk (BR-07)", f"Buyer cac:PartyLegalEntity appears {len(les)}x (EN 16931 max: 1).", "Keep exactly one <cac:PartyLegalEntity> (BT-44) under AccountingCustomerParty/Party."))
+        doc_periods = _kids(root, "InvoicePeriod")
+        if len(doc_periods) > 1:
+            out.append(Finding(XPTY0004_RULE_ID, "ERROR", "BT-73/BT-74", "KoSIT v1.6.3 XPTY0004 silent-crash risk (PEPPOL-EN16931-R110/R111)", f"Header cac:InvoicePeriod appears {len(doc_periods)}x (max: 1).", "Keep at most one document-level <cac:InvoicePeriod> (BG-14)."))
+        line_tag = "CreditNoteLine" if root_local == "CreditNote" else "InvoiceLine"
+        for line in _kids(root, line_tag):
+            for item in _kids(line, "Item"):
+                for prop in _kids(item, "AdditionalItemProperty"):
+                    vals = _kids(prop, "Value")
+                    if len(vals) > 1:
+                        out.append(Finding(XPTY0004_RULE_ID, "ERROR", "BT-161", "KoSIT v1.6.3 XPTY0004 silent-crash risk (BR-DE-CVD-05)", f"cbc:Value inside AdditionalItemProperty appears {len(vals)}x (max: 1).", "Emit one <cbc:Value> (BT-161) per AdditionalItemProperty."))
+    elif root_local == "CrossIndustryInvoice":
+        tx = _first(root, "SupplyChainTradeTransaction")
+        if tx is not None:
+            for line in _kids(tx, "IncludedSupplyChainTradeLineItem"):
+                agr = _first(line, "SpecifiedLineTradeAgreement")
+                if agr is not None:
+                    for gross in _kids(agr, "GrossPriceProductTradePrice"):
+                        gc = _kids(gross, "ChargeAmount")
+                        if len(gc) > 1:
+                            out.append(Finding(XPTY0004_RULE_ID, "ERROR", "BT-148", "KoSIT v1.6.3 XPTY0004 silent-crash risk (PEPPOL-EN16931-R046)", f"GrossPriceProductTradePrice/ram:ChargeAmount appears {len(gc)}x (max: 1).", "Keep at most one <ram:ChargeAmount> (BT-148) in GrossPriceProductTradePrice."))
+                        allows = _kids(gross, "AppliedTradeAllowanceCharge")
+                        if len(allows) > 1:
+                            out.append(Finding(XPTY0004_RULE_ID, "ERROR", "BT-147", "KoSIT v1.6.3 XPTY0004 silent-crash risk (PEPPOL-EN16931-R046)", f"GrossPriceProductTradePrice/ram:AppliedTradeAllowanceCharge appears {len(allows)}x (max: 1).", "Consolidate multiple BT-147 discounts into one ActualAmount or move to BG-27."))
+                    for net in _kids(agr, "NetPriceProductTradePrice"):
+                        nc = _kids(net, "ChargeAmount")
+                        if len(nc) > 1:
+                            out.append(Finding(XPTY0004_RULE_ID, "ERROR", "BT-146", "KoSIT v1.6.3 XPTY0004 silent-crash risk (PEPPOL-EN16931-R046/R120)", f"NetPriceProductTradePrice/ram:ChargeAmount appears {len(nc)}x (max: 1).", "Keep exactly one <ram:ChargeAmount> (BT-146) in NetPriceProductTradePrice."))
+                lset = _first(line, "SpecifiedLineTradeSettlement")
+                if lset is not None:
+                    for summ in _kids(lset, "SpecifiedTradeSettlementLineMonetarySummation"):
+                        lt = _kids(summ, "LineTotalAmount")
+                        if len(lt) > 1:
+                            out.append(Finding(XPTY0004_RULE_ID, "ERROR", "BT-131", "KoSIT v1.6.3 XPTY0004 silent-crash risk (PEPPOL-EN16931-R120)", f"LineTotalAmount appears {len(lt)}x in line summation (max: 1).", "Keep exactly one <ram:LineTotalAmount> (BT-131) per line."))
+                prod = _first(line, "SpecifiedTradeProduct")
+                if prod is not None:
+                    for ch in _kids(prod, "ApplicableProductCharacteristic"):
+                        vals = _kids(ch, "Value")
+                        if len(vals) > 1:
+                            out.append(Finding(XPTY0004_RULE_ID, "ERROR", "BT-161", "KoSIT v1.6.3 XPTY0004 silent-crash risk (BR-DE-CVD-05)", f"ram:Value inside ApplicableProductCharacteristic appears {len(vals)}x (max: 1).", "Emit one <ram:Value> (BT-161) per ApplicableProductCharacteristic."))
+    return out
 
 RULE_DOC_URLS: dict[str, str] = {
     "BR-CO-10": "https://liebreichsoftware.com/tools/de/xrechnung-fehler/br-co-10-summenfehler/",
@@ -964,6 +1031,9 @@ def validate_xml_bytes(
                     actual=_fmt_money(payable),
                 )
             )
+
+    # Fail-closed KoSIT v1.6.3 XPTY0004 silent-crash guard (itplr-kosit/validator#214)
+    findings.extend(_scan_xpty0004_silent_crash(root, root_local))
 
     totals_summary = {
         "line_extension_reported": _fmt_money(line_ext),

@@ -23,7 +23,7 @@ from .exceptions import (
 from .mcp_bridge import _clean_api_key
 
 DEFAULT_BASE_URL = "https://liebreichsoftware.com"
-SDK_VERSION = "1.3.1"
+SDK_VERSION = "1.3.2"
 MAX_CRA_REQUEST_BYTES = 32 * 1024  # Strictly < 32 KiB (32,768 bytes)
 MAX_CRA_CVES = 250
 _CRA_CVE_RE = re.compile(r"^CVE-\d{4}-\d{4,7}$", re.IGNORECASE)
@@ -206,6 +206,7 @@ class LiebreichClient:
                 credits_remaining=credits_rem if credits_rem is not None else 0,
                 upgrade_url=headers_lc.get("x-liebreich-upgrade-url"),
                 annual_upgrade_url=headers_lc.get("x-liebreich-annual-upgrade-url"),
+                quote_pdf_url=headers_lc.get("x-liebreich-quote-pdf-url"),
             )
         if status == 429:
             raise LiebreichRateLimitError(
@@ -458,6 +459,48 @@ class LiebreichClient:
     def checkout_status(self) -> dict[str, Any]:
         """Return Stripe checkout status and full self-serve product catalog."""
         return self._request_json("GET", "/api/v1/checkout/status", include_auth=False)
+
+    def download_quote_pdf(
+        self,
+        product_id: str = "api-pro-49",
+        *,
+        billing_interval: str = "month",
+        lang: str = "en",
+        quantity: int = 1,
+    ) -> dict[str, Any]:
+        """Download an Ed25519-signed Corporate Net-14 Quote PDF (no card required, § 19 UStG)."""
+        import re as _re
+        clean_sku = str(product_id or "api-pro-49").strip()
+        if not _re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]{1,63}", clean_sku):
+            raise LiebreichValidationError(f"Invalid product_id: {clean_sku}", status_code=400, code="invalid_sku")
+        clean_lang = "de" if str(lang or "en").strip().lower() == "de" else "en"
+        clean_interval = "year" if str(billing_interval or "month").strip().lower() == "year" else "month"
+        query = urllib.parse.urlencode(
+            {
+                "product_id": clean_sku,
+                "billing_interval": clean_interval,
+                "lang": clean_lang,
+                "quantity": max(1, int(quantity)),
+            }
+        )
+        url = f"{self.base_url}/api/v1/checkout/quote-pdf?{query}"
+        headers = self._headers(content_type=None, include_auth=False)
+        headers["Accept"] = "application/pdf"
+        status, resp_headers, resp_bytes = self._transport("GET", url, headers, None, self.timeout)
+        headers_lc = {k.lower(): v for k, v in resp_headers.items()}
+        if status != 200 or not resp_bytes.startswith(b"%PDF-"):
+            raise LiebreichError(
+                f"Quote PDF request failed (HTTP {status})",
+                status_code=status,
+                code="quote_pdf_failed",
+            )
+        return {
+            "bytes": resp_bytes,
+            "quoteUrl": url,
+            "quoteRef": headers_lc.get("x-liebreich-quote-ref"),
+            "ed25519Kid": headers_lc.get("x-liebreich-ed25519-kid"),
+            "sha256": headers_lc.get("x-content-sha256"),
+        }
 
     def start_agent_checkout(
         self,

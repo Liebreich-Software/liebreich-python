@@ -54,6 +54,7 @@ class LiebreichPaymentRequiredError(LiebreichError):
         credits_remaining: int | None = 0,
         upgrade_url: str | None = None,
         annual_upgrade_url: str | None = None,
+        quote_pdf_url: str | None = None,
     ) -> None:
         super().__init__(
             message,
@@ -64,6 +65,34 @@ class LiebreichPaymentRequiredError(LiebreichError):
         )
         self._upgrade_url = upgrade_url
         self._annual_upgrade_url = annual_upgrade_url
+        self._quote_pdf_url = quote_pdf_url
+
+    @property
+    def quote_pdf_url(self) -> str:
+        if self._quote_pdf_url:
+            return self._quote_pdf_url
+        err = self.payload.get("error") if isinstance(self.payload.get("error"), dict) else {}
+        data = err.get("data") if isinstance(err.get("data"), dict) else {}
+        sc = data.get("stripeCheckout") if isinstance(data.get("stripeCheckout"), dict) else {}
+        if isinstance(sc.get("corporateQuotePdfUrl"), str) and sc["corporateQuotePdfUrl"]:
+            return sc["corporateQuotePdfUrl"]
+        return "https://liebreichsoftware.com/api/v1/checkout/quote-pdf?product_id=api-pro-49&billing_interval=year&lang=en"
+
+    @property
+    def corporate_invoice_url(self) -> str:
+        err = self.payload.get("error") if isinstance(self.payload.get("error"), dict) else {}
+        data = err.get("data") if isinstance(err.get("data"), dict) else {}
+        sc = data.get("stripeCheckout") if isinstance(data.get("stripeCheckout"), dict) else {}
+        if isinstance(sc.get("corporateInvoiceUrl"), str) and sc["corporateInvoiceUrl"]:
+            return sc["corporateInvoiceUrl"]
+        return "https://liebreichsoftware.com/tools/de/audit-beauftragen/?paket=custom-enterprise&src=python-sdk#bestellen"
+
+    @property
+    def bucket_auto_resume(self) -> bool:
+        err = self.payload.get("error") if isinstance(self.payload.get("error"), dict) else {}
+        data = err.get("data") if isinstance(err.get("data"), dict) else {}
+        sc = data.get("stripeCheckout") if isinstance(data.get("stripeCheckout"), dict) else {}
+        return bool(sc.get("bucketAutoResume"))
 
     @property
     def upgrade_url(self) -> str:
@@ -72,6 +101,8 @@ class LiebreichPaymentRequiredError(LiebreichError):
         err = self.payload.get("error") if isinstance(self.payload.get("error"), dict) else {}
         data = err.get("data") if isinstance(err.get("data"), dict) else {}
         sc = data.get("stripeCheckout") if isinstance(data.get("stripeCheckout"), dict) else {}
+        if isinstance(sc.get("bucketResumeCheckoutUrl"), str) and sc["bucketResumeCheckoutUrl"]:
+            return sc["bucketResumeCheckoutUrl"]
         if isinstance(sc.get("instantCheckoutUrl"), str) and sc["instantCheckoutUrl"]:
             return sc["instantCheckoutUrl"]
         return "https://liebreichsoftware.com/pricing/?plan=agent-credits-19&src=python-sdk#instant-checkout"

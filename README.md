@@ -248,7 +248,7 @@ liebreich tools-schema --format openai
 | `triage_cve(cve_id)` | `POST /api/v1/cve-triage` | — | CISA KEV + FIRST EPSS + NIST NVD SLA patch triage |
 | `list_tenders(...)` | `GET /api/v1/tenders` | — | Filterable pan-EU TED v3 & German DÖE public procurement feed |
 | `verify_attestation(doc)` | `POST /api/v1/verify-attestation` | — | Online or offline (`/.well-known/jwks.json`) Ed25519 proof verifier |
-| `start_agent_checkout(...)` | `POST /api/v1/agent/checkout` | — | Headless 1-tap Stripe checkout (€19 / 500 Pro calls) |
+| `start_agent_checkout(...)` | `POST /api/v1/agent/checkout` | — | Headless 1-tap Stripe checkout (€19 / 2,000 Pro calls) |
 | `claim_agent_purchase(...)` | `POST /api/v1/agent/claim` | — | Exchange paid session + claim token for active API key in memory (`awaiting_payment` stays pending) |
 
 ---

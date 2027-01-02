@@ -32,7 +32,7 @@ from .zeroci_local import (
     should_fail_zeroci,
 )
 
-__version__ = "1.3.1"
+__version__ = "1.3.2"
 
 __all__ = [
     "AttestationVerification",

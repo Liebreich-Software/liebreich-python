@@ -17,11 +17,23 @@ from .exceptions import (
 )
 
 ERECHNUNG_FIX_HINT = (
-    "Rejected e-invoice before 01.01.2027? KoSIT Validator Report (XRechnung 3.0.2, €19 final § 19 UStG): "
-    "https://liebreichsoftware.com/tools/de/xrechnung-zugferd-pruefen/#kosit-bridge-title | "
-    "48h Export Fix (€390 final, § 19 UStG): https://liebreichsoftware.com/de/e-rechnung-48h-fix/ | "
-    "Error Guide: https://liebreichsoftware.com/tools/de/xrechnung-fehler/"
+    "Rejected e-invoice? €19 Batch-25 Cross-Device GoBD ZIP / KoSIT v1.6.3 Report (§ 19 UStG): "
+    "https://liebreichsoftware.com/tools/de/xrechnung-zugferd-pruefen/?paket=erechnung-batch25-19#batch25-root | "
+    "€390 48h Export Fix: https://liebreichsoftware.com/de/e-rechnung-48h-fix/ | "
+    "No card? liebreich quote api-pro-49 --year --out quote.pdf"
 )
+PASS_AUDITOR_HINT = (
+    "Need an auditor-grade Ed25519-signed KoSIT v1.6.3 PDF Prüfprotokoll (GoBD / Steuerberater, €19 RAM-only)? "
+    "https://liebreichsoftware.com/tools/de/xrechnung-zugferd-pruefen/#kosit-pro-panel | "
+    "No card? liebreich quote api-pro-49 --year --out quote.pdf"
+)
+
+
+def _hints_enabled(quiet: bool = False) -> bool:
+    import os
+    if quiet:
+        return False
+    return os.environ.get("LIEBREICH_NO_HINTS", "").strip().lower() not in ("1", "true", "yes")
 
 
 def _erechnung_rejected(data: dict[str, Any]) -> bool:
@@ -120,6 +132,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--api-key", default=None, help="Optional Liebreich API key (defaults to LIEBREICH_API_KEY)")
     parser.add_argument("--base-url", default=None, help="Optional API base URL (defaults to https://liebreichsoftware.com)")
     parser.add_argument("--json", dest="as_json", action="store_true", help="Output raw JSON payload")
+    parser.add_argument("--quiet", action="store_true", help="Suppress optional hints on stderr (or LIEBREICH_NO_HINTS=1)")
+
+    common_flags = argparse.ArgumentParser(add_help=False)
+    common_flags.add_argument("--json", dest="as_json", action="store_true", default=argparse.SUPPRESS, help="Output raw JSON payload")
+    common_flags.add_argument("--quiet", action="store_true", default=argparse.SUPPRESS, help="Suppress optional hints on stderr (or LIEBREICH_NO_HINTS=1)")
 
     sub = parser.add_subparsers(dest="command")
 
@@ -133,16 +150,17 @@ def build_parser() -> argparse.ArgumentParser:
         ("vat", "Official EU VIES VAT & GLEIF ISO-17442 LEI verification"),
         ("cve", "CISA KEV + FIRST EPSS + NIST NVD CVE SLA triage"),
     ):
-        p = sub.add_parser(name, help=help_text)
+        p = sub.add_parser(name, parents=[common_flags], help=help_text)
         p.add_argument("target", help="Domain, URL, VAT/LEI, or CVE target")
 
-    p_nis2 = sub.add_parser("nis2", help="4-layer NIS2 & EU DORA supplier KYB dossier")
+    p_nis2 = sub.add_parser("nis2", parents=[common_flags], help="4-layer NIS2 & EU DORA supplier KYB dossier")
     p_nis2.add_argument("domain", help="Supplier domain name")
     p_nis2.add_argument("--hint", default=None, help="Optional EU VAT ID or 20-char LEI hint")
 
     p_xrl = sub.add_parser(
         "xrechnung-local",
         aliases=["xrechnung"],
+        parents=[common_flags],
         help="100% ZERO-EGRESS offline XRechnung 3.0.2 / ZUGFeRD 2.3 / EN 16931 validator (file or dir, 0 network calls)",
     )
     p_xrl.add_argument("file", help="Path to local .xml, ZUGFeRD/Factur-X .pdf, or directory of invoices")
@@ -153,6 +171,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_zci = sub.add_parser(
         "zeroci",
         aliases=["ci-audit"],
+        parents=[common_flags],
         help="100% ZERO-EGRESS offline ZeroCI-compatible GitHub Actions, Dockerfile & Compose security auditor",
     )
     p_zci.add_argument(
@@ -175,6 +194,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_mcp = sub.add_parser(
         "mcp",
+        parents=[common_flags],
         help="Run zero-dependency stdio-to-Streamable-HTTP MCP bridge (uvx liebreich mcp)",
     )
     p_mcp.add_argument("--endpoint", default=None, help="Override remote MCP endpoint (default: https://liebreichsoftware.com/mcp)")
@@ -183,30 +203,38 @@ def build_parser() -> argparse.ArgumentParser:
     p_er = sub.add_parser(
         "erechnung",
         aliases=["erechnung-check"],
+        parents=[common_flags],
         help="Validate local XRechnung XML or ZUGFeRD PDF in RAM (01.01.2027 EN 16931 check)",
     )
     p_er.add_argument("file", help="Path to .xml or .pdf e-invoice file")
 
-    p_ten = sub.add_parser("tenders", help="Query pan-EU TED v3 & German DÖE public procurement tenders")
+    p_ten = sub.add_parser("tenders", parents=[common_flags], help="Query pan-EU TED v3 & German DÖE public procurement tenders")
     p_ten.add_argument("--sector", default="")
     p_ten.add_argument("--q", default="")
     p_ten.add_argument("--country", default="")
     p_ten.add_argument("--limit", type=int, default=20)
 
-    p_ver = sub.add_parser("verify", help="Verify an Ed25519 proof-carrying Liebreich JSON report")
+    p_ver = sub.add_parser("verify", parents=[common_flags], help="Verify an Ed25519 proof-carrying Liebreich JSON report")
     p_ver.add_argument("file", help="Path to signed JSON file, or '-' to read from stdin")
     p_ver.add_argument("--offline", action="store_true", help="Verify strictly offline against JWKS (requires cryptography)")
     p_ver.add_argument("--jwks", default=None, help="Optional local jwks.json path for air-gapped offline verification")
 
-    p_wal = sub.add_parser("wallet", help="Start 1-tap Stripe checkout (€19 = 500 Pro calls, never expires)")
+    p_qt = sub.add_parser("quote", parents=[common_flags], help="Download Ed25519-signed Corporate Net-14 Quote PDF (no card needed, § 19 UStG)")
+    p_qt.add_argument("product_id", nargs="?", default="api-pro-49")
+    p_qt.add_argument("--year", "--annual", dest="annual", action="store_true", help="Annual billing (Save 20%)")
+    p_qt.add_argument("--lang", choices=("en", "de"), default="en")
+    p_qt.add_argument("--out", default=None, help="Output PDF path")
+    p_qt.add_argument("--quantity", type=int, default=1)
+
+    p_wal = sub.add_parser("wallet", parents=[common_flags], help="Start 1-tap Stripe checkout (€19 = 2,000 Pro calls, never expires)")
     p_wal.add_argument("product_id", nargs="?", default="agent-credits-19")
     p_wal.add_argument("--target", default="")
 
-    p_clm = sub.add_parser("claim", help="Claim API key after payment approval using the checkout session_id and claim_token")
+    p_clm = sub.add_parser("claim", parents=[common_flags], help="Claim API key after payment approval using the checkout session_id and claim_token")
     p_clm.add_argument("session_id")
     p_clm.add_argument("claim_token")
 
-    p_sch = sub.add_parser("tools-schema", help="Export AI agent JSON tool schemas (OpenAI / Anthropic)")
+    p_sch = sub.add_parser("tools-schema", parents=[common_flags], help="Export AI agent JSON tool schemas (OpenAI / Anthropic)")
     p_sch.add_argument("--format", choices=("openai", "openai-responses", "anthropic"), default="openai")
 
     return parser
@@ -271,8 +299,11 @@ def main(argv: Sequence[str] | None = None, *, client: LiebreichClient | None = 
                     print(f"    Docs: {doc_url}")
 
         if not all_valid:
-            print(ERECHNUNG_FIX_HINT, file=sys.stderr)
+            if _hints_enabled(args.quiet):
+                print(ERECHNUNG_FIX_HINT, file=sys.stderr)
             return 1
+        if _hints_enabled(args.quiet) and effective_fmt == "text":
+            print(PASS_AUDITOR_HINT, file=sys.stderr)
         return 0
 
     if args.command in ("zeroci", "ci-audit"):
@@ -389,6 +420,36 @@ def main(argv: Sequence[str] | None = None, *, client: LiebreichClient | None = 
             else:
                 _print_summary("verify", data, cli.credits_remaining)
             return 0 if data.get("valid") else 1
+        elif cmd == "quote":
+            q_art = cli.download_quote_pdf(
+                args.product_id,
+                billing_interval="year" if args.annual else "month",
+                lang=args.lang,
+                quantity=args.quantity,
+            )
+            out_path = Path(args.out or f"liebreich-quote-{args.product_id}{'-annual' if args.annual else ''}.pdf")
+            tmp_path = out_path.with_suffix(out_path.suffix + ".tmp")
+            tmp_path.write_bytes(q_art["bytes"])
+            tmp_path.replace(out_path)
+            meta = {
+                "ok": True,
+                "productId": args.product_id,
+                "billingInterval": "year" if args.annual else "month",
+                "lang": args.lang,
+                "file": str(out_path),
+                "bytes": len(q_art["bytes"]),
+                "quoteRef": q_art.get("quoteRef"),
+                "ed25519Kid": q_art.get("ed25519Kid"),
+                "sha256": q_art.get("sha256"),
+                "quoteUrl": q_art.get("quoteUrl"),
+            }
+            if args.as_json:
+                _print_json(meta)
+            else:
+                print(f"Saved Ed25519-signed Quote PDF: {out_path} ({meta['bytes']} B)")
+                print(f"  Ref / Key ID : {meta['quoteRef'] or '—'} | kid={meta['ed25519Kid'] or '—'}")
+                print(f"  SHA-256      : {meta['sha256'] or '—'}")
+            return 0
         elif cmd == "wallet":
             data = cli.start_agent_checkout(product_id=args.product_id, target=args.target)
         elif cmd == "claim":
@@ -398,13 +459,18 @@ def main(argv: Sequence[str] | None = None, *, client: LiebreichClient | None = 
             return 2
     except LiebreichPaymentRequiredError as exc:
         print(f"HTTP 402 Payment Required ({exc.code}): {exc.message}", file=sys.stderr)
-        print(
-            "Instant Upgrade (<30s automated API key, zero human approval, KoSIT-validated ZUGFeRD 2.3 B2B invoice, final § 19 UStG):\n"
-            f"  • 500 Prepaid Calls (€19 one-time, never expires): {exc.upgrade_url}\n"
-            f"  • API Pro Annual · Save 20% (€470.40/yr, 25,000 calls/mo): {exc.annual_upgrade_url}\n"
-            "  • CLI headless flow: liebreich wallet agent-credits-19 -> liebreich claim <session_id> <claim_token>",
-            file=sys.stderr,
-        )
+        if _hints_enabled(args.quiet):
+            resume_note = " (zero-restart auto-resume)" if exc.bucket_auto_resume else ""
+            print(
+                "Instant Upgrade (<30s automated API key, zero human approval, KoSIT-validated ZUGFeRD 2.3 B2B invoice, final § 19 UStG):\n"
+                f"  • 2,000 Prepaid Calls (€19 one-time, €0.0095/call{resume_note}): {exc.upgrade_url}\n"
+                f"  • API Pro Annual · Save 20% (€470.40/yr, 25,000 calls/mo): {exc.annual_upgrade_url}\n"
+                f"  • No corporate card? Ed25519 Quote PDF (Net-14): {exc.quote_pdf_url}\n"
+                f"    (or run: liebreich quote api-pro-49 --year --out quote.pdf)\n"
+                f"  • Net-14 B2B Invoice: {exc.corporate_invoice_url}\n"
+                "  • CLI headless flow: liebreich wallet agent-credits-19 -> liebreich claim <session_id> <claim_token>",
+                file=sys.stderr,
+            )
         return 3
     except LiebreichRateLimitError as exc:
         retry_line = (
@@ -414,14 +480,16 @@ def main(argv: Sequence[str] | None = None, *, client: LiebreichClient | None = 
         )
         print(retry_line, file=sys.stderr)
         print(f"HTTP 429 Rate Limit ({exc.code}): {exc.message}", file=sys.stderr)
-        print(
-            "Free public checks require no API key — wait for Retry-After before retrying. "
-            "Note: purchasing credits does not fix temporary worker capacity limits.\n"
-            "Optional voluntary upgrade (500 Pro calls at 120 req/min, €19 one-time, final § 19 UStG): "
-            f"run 'liebreich wallet agent-credits-19' (or visit {exc.upgrade_url}) to get a real approvalUrl, "
-            "then call 'claim_agent_purchase(session_id, claim_token)' with the exact sessionId and claimToken returned by that checkout.",
-            file=sys.stderr,
-        )
+        if _hints_enabled(args.quiet):
+            print(
+                "Free public checks require no API key — wait for Retry-After before retrying. "
+                "Note: purchasing credits does not fix temporary worker capacity limits.\n"
+                "Optional voluntary upgrade (2,000 Pro calls at 120 req/min, €19 one-time, final § 19 UStG): "
+                f"run 'liebreich wallet agent-credits-19' (or visit {exc.upgrade_url}) to get a real approvalUrl, "
+                "then call 'claim_agent_purchase(session_id, claim_token)' with the exact sessionId and claimToken returned by that checkout. "
+                "No card? run 'liebreich quote api-pro-49 --year --out quote.pdf'.",
+                file=sys.stderr,
+            )
         return 4
     except LiebreichError as exc:
         print(f"Error ({exc.code}): {exc.message}", file=sys.stderr)
@@ -430,7 +498,7 @@ def main(argv: Sequence[str] | None = None, *, client: LiebreichClient | None = 
         print(f"Error: {exc}", file=sys.stderr)
         return 1
 
-    if args.command in ("erechnung", "erechnung-check") and _erechnung_rejected(data):
+    if args.command in ("erechnung", "erechnung-check") and _erechnung_rejected(data) and _hints_enabled(args.quiet):
         print(ERECHNUNG_FIX_HINT, file=sys.stderr)
 
     if args.as_json:

@@ -54,7 +54,7 @@ VALID_UBL = b"""<?xml version="1.0" encoding="UTF-8"?>
 
 
 def test_version_and_valid_ubl_local(tmp_path: Path) -> None:
-    assert liebreich.__version__ == "1.3.1"
+    assert liebreich.__version__ == "1.3.2"
     p = tmp_path / "valid.xml"
     p.write_bytes(VALID_UBL)
     res = validate_erechnung_local(p, profile="xrechnung-3.0")
@@ -112,7 +112,7 @@ def test_cheater_red_broken_and_xxe_and_zugferd_pdf(tmp_path: Path, capsys: pyte
     assert by_id["BR-CO-15"]["doc_url"] == "https://liebreichsoftware.com/tools/de/xrechnung-fehler/br-co-15/"
     assert parsed["kositReportUrl"] == "https://liebreichsoftware.com/tools/de/xrechnung-zugferd-pruefen/#kosit-bridge-title"
     assert parsed["fixPackUrl"] == "https://liebreichsoftware.com/de/e-rechnung-48h-fix/"
-    assert "xrechnung-zugferd-pruefen/#kosit-bridge-title" in out.err
+    assert "xrechnung-zugferd-pruefen/?paket=erechnung-batch25-19#batch25-root" in out.err
     assert "#kosit-pro-panel" not in out.err
     assert "/de/e-rechnung-48h-fix/" in out.err
     assert "§ 19 UStG" in out.err
