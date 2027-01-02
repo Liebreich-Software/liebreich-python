@@ -95,7 +95,7 @@ pip install "liebreich[crypto]"
 
 Works immediately with **zero signup and zero API key** on the public free tier (`8 req/min`). If you hit `HTTP 429`, read the `Retry-After` response header first and wait before retrying — do **not** export placeholder keys or assume a purchase fixes temporary worker capacity.
 
-Optional prepaid upgrade (`€19` one-time = `500` Pro calls = `€0.038/call`, `120 req/min`, never expires, zero subscription, final price § 19 UStG):
+Optional prepaid upgrade (`€19` one-time = `2,000` Pro calls = `€0.0095/call`, `120 req/min`, never expires, zero subscription, final price § 19 UStG):
 
 ```bash
 # Voluntary checkout — prints the real approvalUrl plus the returned sessionId & claimToken
@@ -282,6 +282,6 @@ MIT © [Liebreich Software](https://liebreichsoftware.com)
 
 ## Direct Self-Serve Pricing & Air-Gapped Self-Host
 
-- **Prepaid API & Agent Wallet (`€19` one-time, `500` Pro calls, never expires · Steuerbefreiung für Kleinunternehmer gemäß § 19 UStG.):** [liebreichsoftware.com/pricing/?plan=agent-credits-19](https://liebreichsoftware.com/pricing/?plan=agent-credits-19)
+- **Prepaid API & Agent Wallet (`€19` one-time, `2,000` Pro calls, never expires · Steuerbefreiung für Kleinunternehmer gemäß § 19 UStG.):** [liebreichsoftware.com/pricing/?plan=agent-credits-19](https://liebreichsoftware.com/pricing/?plan=agent-credits-19)
 - **Air-Gapped Self-Host Docker Kit (`€490/yr` Single · `€1,490/yr` Agency · Steuerbefreiung für Kleinunternehmer gemäß § 19 UStG.):** [Liebreich-Software/liebreich-selfhost-kit](https://github.com/Liebreich-Software/liebreich-selfhost-kit) (KoSIT v1.6.3 E-Rechnung + Shopify ScriptTag Rescue)
 - **All `80` Fixed-Price SKUs (`18` Stripe Payment Methods):** [liebreichsoftware.com/pricing/](https://liebreichsoftware.com/pricing/)
