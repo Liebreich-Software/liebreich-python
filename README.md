@@ -17,7 +17,7 @@ Validate German B2B & B2G e-invoices **100% locally offline** — single files O
 
 ![XRechnung & ZUGFeRD 15s Live KoSIT Validator Walkthrough](https://liebreichsoftware.com/assets/demos/demo_01_xrechnung_kosit_pdf.webp)
 
-> **Enterprise Security & GDPR Review:** [1-Page Zero-Egress Security, GDPR AVV & Offline-Verification Dossier (PDF, 97 KB)](https://liebreichsoftware.com/assets/docs/liebreich-zero-egress-security-avv-2027.pdf) · [Watch XRechnung Demo MP4 (228 KB)](https://liebreichsoftware.com/assets/demos/demo_01_xrechnung_kosit_pdf.mp4) · [Watch ZeroCI Demo (137 KB WebP)](https://liebreichsoftware.com/assets/demos/demo_02_zeroci_offline_scanner.webp).
+> **Enterprise Procurement & Security Review:** [1-Page Zero-Egress Security & GDPR AVV (PDF, 97 KB)](https://liebreichsoftware.com/assets/docs/liebreich-zero-egress-security-avv-2027.pdf) · [2-Page CAIQ-Lite v4.0.3 (PDF, 125 KB)](https://liebreichsoftware.com/assets/docs/liebreich-enterprise-caiq-lite-2027.pdf) · [CycloneDX 1.5 SBOM Index (JSON)](https://liebreichsoftware.com/assets/docs/liebreich-sbom-index-2027.json) · [15s XRechnung Demo MP4 (234 KB)](https://liebreichsoftware.com/assets/demos/demo_01_xrechnung_kosit_pdf.mp4) · [15s ZeroCI Demo MP4 (174 KB)](https://liebreichsoftware.com/assets/demos/demo_02_zeroci_offline_scanner.mp4) · [SECURITY.md](SECURITY.md).
 
 ```bash
 pip install liebreich

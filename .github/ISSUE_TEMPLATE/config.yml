@@ -1,0 +1,17 @@
+blank_issues_enabled: true
+contact_links:
+  - name: 1-Page Zero-Egress Security & GDPR AVV (PDF)
+    url: https://liebreichsoftware.com/assets/docs/liebreich-zero-egress-security-avv-2027.pdf
+    about: Instant A4 security architecture, GDPR Art. 28 AVV, and Ed25519 verification brief for InfoSec/procurement.
+  - name: 2-Page Enterprise CAIQ-Lite v4.0.3 (PDF)
+    url: https://liebreichsoftware.com/assets/docs/liebreich-enterprise-caiq-lite-2027.pdf
+    about: Honest 124-control CSA CAIQ-Lite / ISO 27001 / DORA / GDPR self-assessment PDF.
+  - name: CycloneDX 1.5 SBOM & Zero-Egress Proof Index (JSON)
+    url: https://liebreichsoftware.com/assets/docs/liebreich-sbom-index-2027.json
+    about: Machine-readable CycloneDX 1.5 SBOM inventory across 40 verified Liebreich artifacts.
+  - name: 15-Second Live Walkthrough & Interactive Tool
+    url: https://liebreichsoftware.com/assets/demos/demo_01_xrechnung_kosit_pdf.mp4
+    about: Watch the 15s walkthrough or test live at https://liebreichsoftware.com/agents/.
+  - name: Private Security Disclosure (Do NOT post secrets/invoices publicly)
+    url: https://liebreichsoftware.com/security.html
+    about: Report security vulnerabilities or sensitive findings privately via security@liebreichsoftware.com.

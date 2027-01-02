@@ -1,0 +1,32 @@
+name: Bug Report / Validation Edge Case
+description: Report a reproducible bug, false positive, or false negative in Liebreich Python SDK & Offline CLIs.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Privacy reminder:** Never paste real customer invoices, IBANs, PII, or live API keys. Use anonymized synthetic data only.
+        For security vulnerabilities, see `SECURITY.md` (https://liebreichsoftware.com/security.html).
+  - type: input
+    id: version
+    attributes:
+      label: Version / Commit / Runtime
+      description: Release tag or commit SHA plus Node/Python/OS version.
+      placeholder: "e.g., v1.3.0, Node 22 / Python 3.12, Ubuntu 24.04"
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Minimal Anonymized Reproduction
+      description: Exact command, workflow snippet, or anonymized input fixture that triggers the issue.
+      placeholder: "Command + exact error/rule code (e.g., BR-CO-15, ZC-GHA-001)..."
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected vs. Actual Behavior
+      description: What exit code, SARIF/JSON output, or diagnostic message did you expect vs. receive?
+    validations:
+      required: true
