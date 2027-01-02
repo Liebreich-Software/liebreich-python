@@ -22,7 +22,7 @@ from .exceptions import (
 )
 
 DEFAULT_BASE_URL = "https://liebreichsoftware.com"
-SDK_VERSION = "1.2.0"
+SDK_VERSION = "1.3.0"
 MAX_CRA_REQUEST_BYTES = 32 * 1024  # Strictly < 32 KiB (32,768 bytes)
 MAX_CRA_CVES = 250
 _CRA_CVE_RE = re.compile(r"^CVE-\d{4}-\d{4,7}$", re.IGNORECASE)

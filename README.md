@@ -1,4 +1,4 @@
-# `liebreich` — Official Python SDK & AI Agent Tools (`v1.2.0`)
+# `liebreich` — Official Python SDK, Offline 2027 E-Rechnung & ZeroCI CLIs & `uvx` MCP Bridge (`v1.3.0`)
 
 [![WCAG 2.2 AA · Liebreich](https://liebreichsoftware.com/api/v1/badge.svg?domain=liebreichsoftware.com&kind=bfsg)](https://liebreichsoftware.com/verify/?domain=liebreichsoftware.com)
 [![Cyber Hygiene · Liebreich](https://liebreichsoftware.com/api/v1/badge.svg?domain=liebreichsoftware.com&kind=cyber)](https://liebreichsoftware.com/verify/?domain=liebreichsoftware.com)
@@ -13,26 +13,64 @@ Replace brittle headless scrapers and manual multi-vendor compliance spreadsheet
 
 ## Zero-Egress Offline XRechnung 3.0.2 / ZUGFeRD 2.3 Validator (`01.01.2027` Mandate)
 
-Validate German B2B & B2G e-invoices **100% locally offline** (zero network egress, GDPR/GoBD-safe):
+Validate German B2B & B2G e-invoices **100% locally offline** — single files OR full invoice directories, with JSON and SARIF 2.1.0 CI reports (zero network egress, GDPR/GoBD-safe / **100 % lokale EN-16931-Vorprüfung ohne Upload für die E-Rechnungspflicht 2027**):
 
 ```bash
 pip install liebreich
-liebreich xrechnung-local ./invoice.xml
+liebreich-xrechnung ./invoice.xml
+liebreich-xrechnung ./invoices-dir/ --format sarif --out xrechnung.sarif.json
 liebreich --json xrechnung-local ./zugferd-invoice.pdf
 ```
 
 ```python
 from pathlib import Path
-from liebreich import validate_erechnung_local
+from liebreich import validate_erechnung_local, validate_erechnung_directory_local
 
-result = validate_erechnung_local(Path('invoice.xml'), profile='auto')
-print(result['valid'], result['errorCount'])
+result = validate_erechnung_local(Path("invoice.xml"), profile="auto")
+batch = validate_erechnung_directory_local(Path("./invoices"), profile="xrechnung-3.0")
+print(result["valid"], result["errorCount"], batch["filesChecked"])
 ```
 
-- **1-command control test (red → green first, then own export — local, 0 upload):** Run `cases/06_br_co_10/invalid.xml` (must fail) and `valid.xml` (must pass) from [`xrechnung-3-0-2-erp-acceptance-tests`](https://github.com/Liebreich-Software/xrechnung-3-0-2-erp-acceptance-tests) (`./run-tests.sh --engine preflight` or `liebreich xrechnung-local`), then test your own anonymized export locally. Still failing? [ERP-E-Rechnungs-Regressionstest (`390 €` Endpreis § 19 UStG)](https://liebreichsoftware.com/de/erp-erechnung-regressionstest/?src=erp-test).
-- **Free Zero-Storage KoSIT v1.6.3 Browser Auto-Fix (German Server-RAM · up to 6 MB ZUGFeRD PDF / 2 MB XML · `0` disk storage · `26` canonical EN 16931 Auto-Fix rules) + KoSIT Report (`19 €` final, § 19 UStG):** [liebreichsoftware.com/tools/de/xrechnung-zugferd-pruefen/](https://liebreichsoftware.com/tools/de/xrechnung-zugferd-pruefen/)
+- **1-command control test (red → green first, then own export — local, 0 upload):** Run `cases/06_br_co_10/invalid.xml` (must fail) and `valid.xml` (must pass) from [`xrechnung-3-0-2-erp-acceptance-tests`](https://github.com/Liebreich-Software/xrechnung-3-0-2-erp-acceptance-tests) (`./run-tests.sh --engine preflight` or `liebreich-xrechnung`), then test your own anonymized export locally. Still failing? [ERP-E-Rechnungs-Regressionstest (`390 €` Endpreis § 19 UStG)](https://liebreichsoftware.com/de/erp-erechnung-regressionstest/?src=erp-test).
+- **Kostenloser Zero-Storage KoSIT v1.6.3 Browser-Validator & Auto-Fix (DE Server-RAM · bis 6 MB ZUGFeRD PDF / 2 MB XML · `0` Speicherung · `26` Auto-Fix-Regeln) + KoSIT-Prüfbericht (`19 €` Endpreis § 19 UStG):** [liebreichsoftware.com/tools/de/xrechnung-zugferd-pruefen/](https://liebreichsoftware.com/tools/de/xrechnung-zugferd-pruefen/)
 - **`19 €` Einzelfehler-Diagnose ohne Rechnungs-Upload** *(Endpreis gemäß § 19 UStG, keine USt.-Ausweisung — `0` invoice upload)*: [liebreichsoftware.com/tools/de/xrechnung-zugferd-pruefen/#diagnose-ohne-rechnung](https://liebreichsoftware.com/tools/de/xrechnung-zugferd-pruefen/#diagnose-ohne-rechnung)
 - **`390 €` 48h-Fixpaket** *(bis zu 5 anonymisierte Musterdateien, CI-Check, 30 Tage Regression-Check, Stripe oder B2B-Rechnung · Endpreis gemäß § 19 UStG)*: [DE 48h-Fixpaket](https://liebreichsoftware.com/de/e-rechnung-48h-fix/) · [EN Overview](https://liebreichsoftware.com/en/germany-einvoicing-2027-xrechnung-fix/) · [30+ German Error & ERP Rescue Guides](https://liebreichsoftware.com/tools/de/xrechnung-fehler/) · [GitHub Action](https://github.com/Liebreich-Software/xrechnung-en16931-action)
+
+---
+
+## Zero-Egress Offline ZeroCI Pre-Flight Auditor (`liebreich-zeroci`)
+
+Audit `.github/workflows/*.yml`, `action.yml`, `Dockerfile*`, and `docker-compose*.yml` **100% locally offline** with ZeroCI-compatible deterministic rule IDs (`ZC-GHA-*`, `ZC-DKR-*`, `ZC-CMP-*`), symlink-escape jailing, `[REDACTED len=N]` secret masking, and SARIF 2.1.0 export (`0` external binaries, `0` telemetry):
+
+```bash
+liebreich-zeroci --repo . --format sarif --out zeroci.sarif.json --fail-on error
+liebreich zeroci --repo . --format json
+```
+
+```python
+from liebreich import audit_ci_workspace_local, build_zeroci_sarif
+
+report = audit_ci_workspace_local(".")
+print(report["summary"]["score"], report["summary"]["errors"])
+sarif = build_zeroci_sarif(report)
+```
+
+- **ZeroCI IDE Studio (VS Code, Cursor, Windsurf, VSCodium — Interactive DAG & 1-Click Quick-Fixes):** [liebreichsoftware.com/apps/zeroci/](https://liebreichsoftware.com/apps/zeroci/)
+- **ZeroCI GitHub Action (`@v1`) & Homebrew CLI (`brew install liebreich-software/tap/zeroci`):** [Liebreich-Software/zeroci](https://github.com/Liebreich-Software/zeroci)
+
+---
+
+## Native `uvx` Stdio MCP Bridge (`uvx liebreich mcp`)
+
+Connect **Claude Desktop, Cursor, Windsurf, or any MCP client** directly to Liebreich Software's 15 deterministic EU compliance & B2B tools with zero npm/Node installation:
+
+```bash
+uvx liebreich mcp
+# or after `pip install liebreich`:
+liebreich-mcp
+```
+
+- Persists `Mcp-Session-Id` & `MCP-Protocol-Version`, parses both JSON and SSE (`text/event-stream`), strips unexpanded placeholder keys, forwards `params._meta["x402/payment"]`, and preserves JSON-RPC `id` on HTTP 402 quota messages.
 
 
 ## Install (Zero Mandatory Dependencies)

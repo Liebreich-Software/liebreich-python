@@ -1037,6 +1037,57 @@ def validate_file(path: Path, *, profile: str = "auto") -> dict[str, Any]:
     return validate_xml_bytes(raw, file_label=label, profile=profile)
 
 
+def validate_directory(root_dir: Path, *, profile: str = "auto") -> dict[str, Any]:
+    """Recursively validate all .xml and .pdf e-invoices under a directory (zero-egress, symlink-safe)."""
+    root_real = Path(os.path.realpath(str(root_dir)))
+    if not root_real.is_dir():
+        raise FileNotFoundError(f"Directory not found: {root_dir}")
+    files: list[Path] = []
+    skipped: list[dict[str, str]] = []
+
+    def walk(cur: Path, rel_prefix: str, depth: int) -> None:
+        if depth > 64:
+            return
+        try:
+            entries = sorted(os.scandir(cur), key=lambda e: e.name)
+        except OSError:
+            return
+        for ent in entries:
+            rel = f"{rel_prefix}/{ent.name}" if rel_prefix else ent.name
+            if ent.is_symlink():
+                skipped.append({"relPath": rel, "reason": "symlink_skipped"})
+                continue
+            if ent.is_dir(follow_symlinks=False):
+                if ent.name.startswith(".") or ent.name in ("node_modules", "__pycache__", ".venv", "venv"):
+                    continue
+                walk(Path(ent.path), rel, depth + 1)
+            elif ent.is_file(follow_symlinks=False):
+                if ent.name.lower().endswith((".xml", ".pdf")):
+                    files.append(Path(ent.path))
+
+    walk(root_real, "", 0)
+    results = [validate_file(p, profile=profile) for p in files]
+    total_errors = sum(int(r["errorCount"]) for r in results)
+    total_warnings = sum(int(r["warningCount"]) for r in results)
+    valid = len(results) > 0 and total_errors == 0
+    out: dict[str, Any] = {
+        "directory": str(root_dir),
+        "profile": profile,
+        "zeroEgress": True,
+        "valid": valid,
+        "filesChecked": len(results),
+        "errorCount": total_errors,
+        "warningCount": total_warnings,
+        "skipped": skipped,
+        "results": results,
+        "ruleDocsUrl": RULE_DOCS_URL,
+    }
+    if not valid:
+        out["kositReportUrl"] = KOSIT_REPORT_URL
+        out["fixPackUrl"] = FIX_PACK_URL
+    return out
+
+
 def discover_files(patterns_raw: str) -> list[Path]:
     seen: set[Path] = set()
     out: list[Path] = []

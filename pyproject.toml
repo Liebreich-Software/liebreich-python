@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "liebreich"
-version = "1.2.0"
-description = "Zero-bloat Python SDK, CLI, and AI Agent Tool Adapters (OpenAI, Anthropic, LangChain, CrewAI) for Liebreich Software's deterministic B2B enrichment, EU compliance, and Ed25519 proof-carrying attestation APIs."
+version = "1.3.0"
+description = "Zero-dependency Python SDK, offline 2027 XRechnung/ZUGFeRD & ZeroCI pre-flight CLIs, native uvx MCP stdio bridge, and AI Agent Tool Adapters (OpenAI, Anthropic, LangChain, CrewAI) with Ed25519 attestation verification."
 readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.9"
@@ -49,6 +49,13 @@ keywords = [
   "crewai",
   "anthropic",
   "pdf",
+  "zeroci",
+  "sarif",
+  "github-actions",
+  "dockerfile",
+  "docker-compose",
+  "devsecops",
+  "uvx",
 ]
 classifiers = [
   "Development Status :: 5 - Production/Stable",
@@ -75,6 +82,9 @@ dev = ["pytest>=8.0.0", "cryptography>=42.0.0"]
 
 [project.scripts]
 liebreich = "liebreich.cli:main"
+liebreich-xrechnung = "liebreich.cli:main_xrechnung"
+liebreich-zeroci = "liebreich.cli:main_zeroci"
+liebreich-mcp = "liebreich.mcp_bridge:main"
 
 [project.urls]
 Homepage = "https://liebreichsoftware.com/agents/"
@@ -82,6 +92,8 @@ Documentation = "https://github.com/Liebreich-Software/liebreich-python#readme"
 Repository = "https://github.com/Liebreich-Software/liebreich-python"
 "Bug Tracker" = "https://github.com/Liebreich-Software/liebreich-python/issues"
 "MCP Server" = "https://github.com/Liebreich-Software/liebreich-mcp-compliance"
+"E-Rechnung Validator" = "https://liebreichsoftware.com/tools/de/xrechnung-zugferd-pruefen/"
+"ZeroCI" = "https://liebreichsoftware.com/apps/zeroci/"
 
 [tool.setuptools.packages.find]
 where = ["src"]

@@ -54,12 +54,44 @@ VALID_UBL = b"""<?xml version="1.0" encoding="UTF-8"?>
 
 
 def test_version_and_valid_ubl_local(tmp_path: Path) -> None:
-    assert liebreich.__version__ == "1.2.0"
+    assert liebreich.__version__ == "1.3.0"
     p = tmp_path / "valid.xml"
     p.write_bytes(VALID_UBL)
     res = validate_erechnung_local(p, profile="xrechnung-3.0")
     assert res["valid"] is True
     assert res["errorCount"] == 0
+
+
+def test_xrechnung_directory_sarif_and_dedicated_entrypoint(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    inv_dir = tmp_path / "invoices"
+    inv_dir.mkdir()
+    (inv_dir / "ok.xml").write_bytes(VALID_UBL)
+    broken = VALID_UBL.replace(b"991-12345-73", b"991-12345-99")
+    (inv_dir / "bad.xml").write_bytes(broken)
+
+    # RED: directory with 1 invalid invoice must exit 1 and emit SARIF 2.1.0
+    sarif_out = tmp_path / "out.sarif.json"
+    rc_bad = cli.main_xrechnung([str(inv_dir), "--format", "sarif", "--out", str(sarif_out)])
+    assert rc_bad == 1
+    sarif_doc = json.loads(sarif_out.read_text(encoding="utf-8"))
+    assert sarif_doc["version"] == "2.1.0"
+    assert any(r["ruleId"] == "BR-DE-15-CHECKSUM" for r in sarif_doc["runs"][0]["results"])
+    capsys.readouterr()
+
+    # GREEN: directory with only valid invoice exits 0
+    (inv_dir / "bad.xml").unlink()
+    rc_ok = cli.main_xrechnung([str(inv_dir), "--format", "json"])
+    assert rc_ok == 0
+    batch = json.loads(capsys.readouterr().out)
+    assert batch["valid"] is True
+    assert batch["filesChecked"] == 1
+    assert batch["zeroEgress"] is True
+
+    # Empty directory fails closed with exit 2
+    empty = tmp_path / "empty_invoices"
+    empty.mkdir()
+    assert cli.main_xrechnung([str(empty)]) == 2
+    capsys.readouterr()
 
 
 def test_cheater_red_broken_and_xxe_and_zugferd_pdf(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

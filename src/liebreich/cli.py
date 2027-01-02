@@ -143,10 +143,30 @@ def build_parser() -> argparse.ArgumentParser:
     p_xrl = sub.add_parser(
         "xrechnung-local",
         aliases=["xrechnung"],
-        help="100% ZERO-EGRESS offline XRechnung 3.0.2 / ZUGFeRD 2.3 / EN 16931 validator (0 network calls)",
+        help="100% ZERO-EGRESS offline XRechnung 3.0.2 / ZUGFeRD 2.3 / EN 16931 validator (file or dir, 0 network calls)",
     )
-    p_xrl.add_argument("file", help="Path to local .xml or ZUGFeRD/Factur-X .pdf e-invoice")
+    p_xrl.add_argument("file", help="Path to local .xml, ZUGFeRD/Factur-X .pdf, or directory of invoices")
     p_xrl.add_argument("--profile", choices=("auto", "xrechnung-3.0", "en16931"), default="auto")
+    p_xrl.add_argument("--format", dest="out_format", choices=("text", "json", "sarif"), default="text")
+    p_xrl.add_argument("--out", default=None, help="Optional output file path for json/sarif report")
+
+    p_zci = sub.add_parser(
+        "zeroci",
+        aliases=["ci-audit"],
+        help="100% ZERO-EGRESS offline ZeroCI-compatible GitHub Actions, Dockerfile & Compose security auditor",
+    )
+    p_zci.add_argument("--repo", "-r", default=".", help="Workspace directory to audit (default: current directory)")
+    p_zci.add_argument("--format", "-f", dest="out_format", choices=("text", "json", "sarif"), default="text")
+    p_zci.add_argument("--out", "-o", default=None, help="Optional output file path for json/sarif report")
+    p_zci.add_argument("--fail-on", choices=("error", "warning", "info", "none"), default="error")
+    p_zci.add_argument("--no-require-sha", action="store_true", help="Do not flag third-party Actions pinned to tags instead of 40-char SHA")
+
+    p_mcp = sub.add_parser(
+        "mcp",
+        help="Run zero-dependency stdio-to-Streamable-HTTP MCP bridge (uvx liebreich mcp)",
+    )
+    p_mcp.add_argument("--endpoint", default=None, help="Override remote MCP endpoint (default: https://liebreichsoftware.com/mcp)")
+    p_mcp.add_argument("--timeout", type=float, default=30.0, help="HTTP request timeout in seconds (default: 30)")
 
     p_er = sub.add_parser(
         "erechnung",
@@ -190,25 +210,122 @@ def main(argv: Sequence[str] | None = None, *, client: LiebreichClient | None = 
     if args.command in ("xrechnung-local", "xrechnung"):
         from . import xrechnung_local as xrl
         fp = Path(args.file)
-        if not fp.is_file():
-            print(f"Error: file not found: {fp}", file=sys.stderr)
+        if not fp.exists():
+            print(f"Error: path not found: {fp}", file=sys.stderr)
             return 2
-        res = xrl.validate_file(fp, profile=args.profile)
-        res["zeroEgress"] = True
-        if args.as_json:
-            _print_json(res)
+
+        effective_fmt = "json" if (args.as_json and args.out_format == "text") else args.out_format
+
+        if fp.is_dir():
+            res = xrl.validate_directory(fp, profile=args.profile)
+            file_results = res["results"]
+            if not file_results:
+                print(f"Error: no .xml or .pdf e-invoice files found in: {fp}", file=sys.stderr)
+                return 2
+            all_valid = bool(res["valid"])
         else:
-            status = "PASS" if res.get("valid") else "FAIL"
-            print(f"=== Zero-Egress EN 16931 / XRechnung Check: {fp} -> {status} ===")
-            print(f"  Syntax / Profile : {res.get('syntax')} | {res.get('profile')} | Errors: {res.get('errorCount')} | Warnings: {res.get('warningCount')}")
-            for fd in res.get("findings") or []:
-                print(f"  [{fd.get('severity')}] {fd.get('rule_id')} ({fd.get('bt')}): {fd.get('message')}")
-                doc_url = fd.get("doc_url") or xrl.resolve_rule_doc_url(str(fd.get("rule_id") or ""), str(fd.get("bt") or ""))
-                print(f"    Docs: {doc_url}")
-        if not res.get("valid"):
+            res = xrl.validate_file(fp, profile=args.profile)
+            res["zeroEgress"] = True
+            file_results = [res]
+            all_valid = bool(res.get("valid"))
+
+        if effective_fmt == "sarif":
+            payload_text = json.dumps(xrl.build_sarif(file_results), ensure_ascii=False, indent=2)
+            if args.out:
+                out_p = Path(args.out)
+                out_p.parent.mkdir(parents=True, exist_ok=True)
+                out_p.write_text(payload_text + "\n", encoding="utf-8")
+            else:
+                print(payload_text)
+        elif effective_fmt == "json":
+            payload_text = json.dumps(res, ensure_ascii=False, indent=2)
+            if args.out:
+                out_p = Path(args.out)
+                out_p.parent.mkdir(parents=True, exist_ok=True)
+                out_p.write_text(payload_text + "\n", encoding="utf-8")
+            else:
+                print(payload_text)
+        else:
+            for item in file_results:
+                status = "PASS" if item.get("valid") else "FAIL"
+                print(f"=== Zero-Egress EN 16931 / XRechnung Check: {item.get('file')} -> {status} ===")
+                print(
+                    f"  Syntax / Profile : {item.get('syntax')} | {item.get('profile')} "
+                    f"| Errors: {item.get('errorCount')} | Warnings: {item.get('warningCount')}"
+                )
+                for fd in item.get("findings") or []:
+                    print(f"  [{fd.get('severity')}] {fd.get('rule_id')} ({fd.get('bt')}): {fd.get('message')}")
+                    doc_url = fd.get("doc_url") or xrl.resolve_rule_doc_url(str(fd.get("rule_id") or ""), str(fd.get("bt") or ""))
+                    print(f"    Docs: {doc_url}")
+
+        if not all_valid:
             print(ERECHNUNG_FIX_HINT, file=sys.stderr)
             return 1
         return 0
+
+    if args.command in ("zeroci", "ci-audit"):
+        from . import zeroci_local as zci
+        repo_path = Path(args.repo)
+        if not repo_path.exists() or not repo_path.is_dir():
+            print(f"Error: workspace directory not found: {repo_path}", file=sys.stderr)
+            return 2
+
+        report = zci.audit_ci_workspace_local(repo_path, require_sha=not args.no_require_sha)
+        effective_fmt = "json" if (args.as_json and args.out_format == "text") else args.out_format
+        summary = report["summary"]
+
+        if effective_fmt == "sarif":
+            payload_text = json.dumps(zci.build_zeroci_sarif(report), ensure_ascii=False, indent=2)
+            if args.out:
+                out_p = Path(args.out)
+                out_p.parent.mkdir(parents=True, exist_ok=True)
+                out_p.write_text(payload_text + "\n", encoding="utf-8")
+            else:
+                print(payload_text)
+        elif effective_fmt == "json":
+            payload_text = json.dumps(report, ensure_ascii=False, indent=2)
+            if args.out:
+                out_p = Path(args.out)
+                out_p.parent.mkdir(parents=True, exist_ok=True)
+                out_p.write_text(payload_text + "\n", encoding="utf-8")
+            else:
+                print(payload_text)
+        else:
+            if summary["status"] == "no_supported_files":
+                print(
+                    f"ZeroCI: status=no_supported_files score=N/A files=0 errors=0 warnings=0 info=0 "
+                    f"(supported: {summary['supportedTargets']})",
+                    file=sys.stderr,
+                )
+            else:
+                print(
+                    f"=== ZeroCI Offline CI/CD Security Audit: {repo_path} -> "
+                    f"score={summary['score']}/100 files={summary['filesScanned']} "
+                    f"errors={summary['errors']} warnings={summary['warnings']} ==="
+                )
+                for fd in report["findings"]:
+                    print(f"  [{str(fd['severity']).upper()}] {fd['ruleId']} ({fd['file']}:{fd['line']}): {fd['message']}")
+                    print(f"    Fix: {fd['remediation']}")
+                print(f"  Full IDE Extension & Homebrew CLI: {zci.ZEROCI_PRODUCT_URL}")
+
+        if summary["status"] == "no_supported_files":
+            if effective_fmt != "text":
+                print(
+                    f"ZeroCI: status=no_supported_files score=N/A files=0 errors=0 warnings=0 info=0 "
+                    f"(supported: {summary['supportedTargets']})",
+                    file=sys.stderr,
+                )
+            return 2
+        if zci.should_fail_zeroci(report, args.fail_on):
+            return 1
+        return 0
+
+    if args.command == "mcp":
+        from .mcp_bridge import run_stdio_mcp_bridge
+        endpoint = args.endpoint
+        if not endpoint and args.base_url:
+            endpoint = f"{args.base_url.rstrip('/')}/mcp"
+        return run_stdio_mcp_bridge(endpoint=endpoint, api_key=args.api_key, timeout_sec=args.timeout)
 
     if args.command == "tools-schema":
         if args.format == "openai":
@@ -306,6 +423,18 @@ def main(argv: Sequence[str] | None = None, *, client: LiebreichClient | None = 
     else:
         _print_summary(args.command, data, cli.credits_remaining)
     return 0
+
+
+def main_xrechnung(argv: Sequence[str] | None = None) -> int:
+    """Dedicated `liebreich-xrechnung` console entrypoint for offline 2027 EN 16931 pre-flight checks."""
+    raw = list(sys.argv[1:] if argv is None else argv)
+    return main(["xrechnung-local", *raw])
+
+
+def main_zeroci(argv: Sequence[str] | None = None) -> int:
+    """Dedicated `liebreich-zeroci` console entrypoint for offline ZeroCI-compatible CI/CD security audits."""
+    raw = list(sys.argv[1:] if argv is None else argv)
+    return main(["zeroci", *raw])
 
 
 if __name__ == "__main__":
